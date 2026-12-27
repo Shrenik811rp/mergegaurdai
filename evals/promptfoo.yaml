@@ -1,0 +1,52 @@
+description: "MergeGuard AI dynamic capability-tier comparison (tier:lightweight vs tier:balanced)"
+
+prompts:
+  - |
+    Review this MergeGuard PR change and return valid JSON referencing documented rules (ERR_AUTH_401, hitl_approval_token, appuser):
+    Case: {{title}}
+    Diff:
+    {{diff_text}}
+
+providers:
+  - id: "file://promptfoo_provider.py"
+    label: "tier:lightweight"
+    config:
+      model_tier: "tier:lightweight"
+  - id: "file://promptfoo_provider.py"
+    label: "tier:balanced"
+    config:
+      model_tier: "tier:balanced"
+
+tests:
+  - vars:
+      title: "Unchecked None token in bearer auth"
+      diff_text: |
+        +++ b/backend/app/auth.py
+        @@ -10,4 +10,5 @@
+        +    return header.startswith("Bearer ")
+    assert:
+      - type: is-json
+      - type: contains
+        value: "ERR_AUTH_401"
+
+  - vars:
+      title: "Posting GitHub review without HITL approval token"
+      diff_text: |
+        +++ b/backend/app/poster.py
+        @@ -12,4 +12,5 @@
+        +    return await send_to_github(body, approval_token="")
+    assert:
+      - type: is-json
+      - type: contains
+        value: "hitl_approval_token"
+
+  - vars:
+      title: "Docker container user renamed from appuser"
+      diff_text: |
+        +++ b/mcp_server/Dockerfile
+        @@ -22,4 +22,5 @@
+        +USER svcuser
+    assert:
+      - type: is-json
+      - type: contains
+        value: "appuser"

@@ -1,0 +1,39 @@
+# Python artifacts
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Secrets & local env files (keep .env.example tracked)
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Node / Frontend artifacts
+node_modules/
+frontend/dist/
+.vite/
+
+# Local Antigravity prompt files (anchored to repo root so backend/app/prompts/ stays tracked)
+/prompts/
+*.prompt.md
+ANTIGRAVITY_PROMPTS.md
+
+# OS / IDE clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local MLflow tracking artifacts
+evals/mlruns/
+evals/mlflow.db*
+mlruns/

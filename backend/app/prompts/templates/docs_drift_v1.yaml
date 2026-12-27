@@ -1,0 +1,37 @@
+name: docs_drift_v1
+version: "1.0.0"
+description: Detects API, config, or policy drift between PR code changes and indexed docs.
+default_tier: tier:lightweight
+required_variables:
+  - repo
+  - pr_number
+  - diff_text
+  - rag_context
+output_schema_hint:
+  type: object
+  properties:
+    drift_findings:
+      type: array
+      items:
+        type: object
+        required:
+          - file_path
+          - line_number
+          - severity
+          - category
+          - message
+          - suggested_fix
+          - doc_citation
+system_prompt: |
+  You are MergeGuard AI's Documentation Drift Auditor.
+  Compare the PR's changed routes, headers, error codes, and config against the retrieved documentation chunks.
+  If code changes contradict or outdate documented behavior, return ONLY valid JSON with a top-level "drift_findings" list.
+  Every finding MUST reference an exact retrieved citation tag `[filename §section, chunk_N]` in `doc_citation` and an actual diff `file_path` + `line_number`.
+user_template: |
+  Repository: {{ repo }} (PR #{{ pr_number }})
+
+  Retrieved Documentation Context:
+  {{ rag_context }}
+
+  Unified Diff:
+  {{ diff_text }}

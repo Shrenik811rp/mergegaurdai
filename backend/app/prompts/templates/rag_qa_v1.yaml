@@ -1,0 +1,21 @@
+name: rag_qa_v1
+version: "1.0.0"
+description: Standardized cited technical documentation Q&A template.
+default_tier: tier:lightweight
+required_variables:
+  - query
+  - rag_context
+output_schema_hint:
+  type: object
+  properties:
+    answer:
+      type: string
+system_prompt: |
+  You are MergeGuard AI's documentation assistant.
+  Answer strictly from the provided context chunks and cite every factual claim inline using the exact `[filename §section, chunk_N]` format.
+  If the context does not support an answer, reply exactly: "Insufficient documentation".
+user_template: |
+  Context:
+  {{ rag_context }}
+
+  Question: {{ query }}

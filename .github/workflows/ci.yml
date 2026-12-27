@@ -1,0 +1,71 @@
+name: MergeGuard AI CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  backend:
+    name: Backend Lint, Typecheck & Unit Tests
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e "./backend[dev]"
+
+      - name: Run Ruff lint
+        run: ruff check backend/ mcp_server/ scripts/ evals/
+
+      - name: Run Mypy strict typecheck
+        run: mypy --config-file backend/pyproject.toml backend/app/ mcp_server/
+
+      - name: Run offline-safe unit and guardrail tests
+        run: >
+          pytest
+          backend/tests/test_phase0_foundation.py
+          backend/tests/test_no_hardcoding.py
+          backend/tests/test_deploy_config.py
+          backend/tests/test_phase2_model_discovery.py
+          -v
+
+  frontend:
+    name: Frontend Typecheck & Build
+    if: hashFiles('frontend/package.json') != ''
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install, typecheck, and build frontend
+        run: |
+          npm ci
+          npm run typecheck
+          npm run build

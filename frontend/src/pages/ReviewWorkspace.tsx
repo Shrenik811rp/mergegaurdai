@@ -1,0 +1,886 @@
+import { useCallback, useEffect, useState, type ChangeEvent } from "react";
+import {
+  Play,
+  Sparkles,
+  ShieldAlert,
+  BookOpen,
+  ArrowRight,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Check,
+  X,
+  AlertCircle,
+  Code2,
+  Wrench,
+  ShieldCheck,
+  Plus,
+  Upload,
+} from "lucide-react";
+import { apiClient } from "../api/client";
+import { CubeLoader } from "../components/CubeLoader";
+import type {
+  CapabilityTier,
+  RAGQueryResponse,
+  RetrievedChunk,
+  ReviewDetailResponse,
+} from "../types/api";
+
+interface ReviewWorkspaceProps {
+  selectedTier: CapabilityTier;
+  onNavigateToHitl: () => void;
+}
+
+const WORKFLOW_STEPS = [
+  { id: "fetch_pr_and_docs", label: "Fetch PR & Diff" },
+  { id: "index_and_retrieve_rag", label: "Hybrid RAG Docs" },
+  { id: "static_precheck", label: "Static AST Pre-Check" },
+  { id: "llm_code_and_docs_review", label: "LLM Code & Docs Review" },
+  { id: "hallucination_and_eval_guard", label: "Hallucination Guard" },
+  { id: "generate_fix_patch", label: "Generate Fix Patch" },
+  { id: "validate_fix_patch", label: "Validate Fix Patch (Reflexion)" },
+  { id: "hitl_approval_gate", label: "HITL Approval Gate" },
+];
+
+const STARTER_PROMPTS = [
+  "What triggers ERR_AUTH_401?",
+  "Explain HITL approval_token policy",
+  "What non-root Docker user is required?",
+];
+
+function severityBadge(severity: string) {
+  const s = severity.toLowerCase();
+  if (s === "critical" || s === "high") {
+    return "border-rose-400/30 bg-rose-500/15 text-rose-200";
+  }
+  if (s === "medium") {
+    return "border-amber-400/30 bg-amber-500/15 text-amber-200";
+  }
+  return "border-[#A79BFF]/25 bg-[#2E2758]/80 text-[#D8D0FF]";
+}
+
+export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorkspaceProps) {
+  const [repoUrl, setRepoUrl] = useState("sample://mergeguard/demo");
+  const [prNumber, setPrNumber] = useState(42);
+  const [running, setRunning] = useState(false);
+  const [reviewId, setReviewId] = useState<string | null>(null);
+  const [completedNodes, setCompletedNodes] = useState<string[]>([]);
+  const [streamStatus, setStreamStatus] = useState<string>("idle");
+  const [reviewDetail, setReviewDetail] = useState<ReviewDetailResponse | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const [copiedPatch, setCopiedPatch] = useState(false);
+  const [toolTraceOpen, setToolTraceOpen] = useState(false);
+  const [hitlSubmitting, setHitlSubmitting] = useState(false);
+  const [hitlFeedback, setHitlFeedback] = useState<string | null>(null);
+
+  // RAG Q&A + Document Ingestion state
+  const [ragQuery, setRagQuery] = useState(STARTER_PROMPTS[0]);
+  const [ragLoading, setRagLoading] = useState(false);
+  const [ragResult, setRagResult] = useState<RAGQueryResponse | null>(null);
+  const [ragError, setRagError] = useState<string | null>(null);
+  const [expandedChunk, setExpandedChunk] = useState<RetrievedChunk | null>(null);
+  const [docCount, setDocCount] = useState<number | null>(null);
+  const [ingestOpen, setIngestOpen] = useState(false);
+  const [docKey, setDocKey] = useState("custom/RUNBOOK.md");
+  const [docFileName, setDocFileName] = useState("RUNBOOK.md");
+  const [docContent, setDocContent] = useState("");
+  const [ingesting, setIngesting] = useState(false);
+  const [ingestMsg, setIngestMsg] = useState<string | null>(null);
+  const [ingestErr, setIngestErr] = useState<string | null>(null);
+
+  const refreshDocCount = useCallback(async () => {
+    try {
+      const res = await apiClient.listRagDocuments();
+      setDocCount(res.count);
+    } catch {
+      // Ignore transient doc-count fetch errors
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshDocCount();
+  }, [refreshDocCount]);
+
+  const handleLoadSample = () => {
+    setRepoUrl("sample://mergeguard/demo");
+    setPrNumber(42);
+  };
+
+  const handleStartReview = async () => {
+    setRunning(true);
+    setReviewError(null);
+    setHitlFeedback(null);
+    setCompletedNodes([]);
+    setReviewDetail(null);
+    setStreamStatus("starting");
+
+    try {
+      const started = await apiClient.startReview({
+        repo_url: repoUrl,
+        pr_number: prNumber,
+        model_tier: selectedTier,
+        use_sample_fallback: true,
+      });
+      setReviewId(started.review_id);
+      setStreamStatus("streaming");
+
+      const es = new EventSource(apiClient.reviewStreamUrl(started.review_id));
+
+      es.addEventListener("node_update", (ev: MessageEvent) => {
+        const parsed = JSON.parse(ev.data) as { node?: string };
+        if (parsed.node) {
+          setCompletedNodes((prev) =>
+            prev.includes(parsed.node!) ? prev : [...prev, parsed.node!]
+          );
+        }
+      });
+
+      es.addEventListener("hitl_paused", () => {
+        setStreamStatus("paused_for_human");
+        setCompletedNodes((prev) =>
+          prev.includes("hitl_approval_gate") ? prev : [...prev, "hitl_approval_gate"]
+        );
+        setRunning(false);
+        es.close();
+        void apiClient.getReviewDetail(started.review_id).then(setReviewDetail);
+      });
+
+      es.addEventListener("completed", () => {
+        setStreamStatus("completed");
+        setRunning(false);
+        es.close();
+        void apiClient.getReviewDetail(started.review_id).then(setReviewDetail);
+      });
+
+      es.addEventListener("error", (ev: Event) => {
+        let message = "Stream connection failed or review execution errored.";
+        if ("data" in ev && typeof (ev as MessageEvent).data === "string" && (ev as MessageEvent).data) {
+          try {
+            const parsed = JSON.parse((ev as MessageEvent).data) as { error?: string };
+            if (parsed.error) {
+              message = parsed.error;
+            }
+          } catch {
+            // Keep default message if payload is not JSON
+          }
+        }
+        setReviewError(message);
+        setStreamStatus("error");
+        setRunning(false);
+        es.close();
+      });
+    } catch (err) {
+      setReviewError(err instanceof Error ? err.message : "Failed to start review");
+      setStreamStatus("error");
+      setRunning(false);
+    }
+  };
+
+  const handleCopyFix = async (idx: number, code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedIndex(idx);
+      setTimeout(() => setCopiedIndex((cur) => (cur === idx ? null : cur)), 1800);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
+
+  const handleCopyPatch = async (patch: string) => {
+    try {
+      await navigator.clipboard.writeText(patch);
+      setCopiedPatch(true);
+      setTimeout(() => setCopiedPatch(false), 1800);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
+
+  const handleWorkspaceHitlDecision = async (decision: "approved" | "rejected") => {
+    const pendingItem = reviewDetail?.hitl_items.find((h) => h.status === "pending");
+    if (!pendingItem || !reviewId) return;
+    setHitlSubmitting(true);
+    setHitlFeedback(null);
+    try {
+      const res = await apiClient.submitHitlDecision(
+        pendingItem.hitl_item_id,
+        decision,
+        `Submitted from Review Workspace (${decision})`
+      );
+      setHitlFeedback(
+        `PR review ${res.decision} (${res.review_status})${
+          res.approval_token ? ` · token ${res.approval_token.slice(0, 12)}...` : ""
+        }`
+      );
+      setStreamStatus(res.review_status);
+      const updated = await apiClient.getReviewDetail(reviewId);
+      setReviewDetail(updated);
+    } catch (err) {
+      setReviewError(err instanceof Error ? err.message : "Failed to submit HITL decision");
+    } finally {
+      setHitlSubmitting(false);
+    }
+  };
+
+  const handleRagQuery = async (queryText?: string) => {
+    const q = (queryText ?? ragQuery).trim();
+    if (!q) return;
+    setRagQuery(q);
+    setRagLoading(true);
+    setRagError(null);
+    setExpandedChunk(null);
+    try {
+      const res = await apiClient.queryRag(q, 5);
+      setRagResult(res);
+    } catch (err) {
+      setRagError(err instanceof Error ? err.message : "RAG query failed");
+    } finally {
+      setRagLoading(false);
+    }
+  };
+
+  const handleFileUpload = (ev: ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    setDocFileName(file.name);
+    setDocKey(`custom/${file.name}`);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setDocContent(reader.result);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleIngestDoc = async () => {
+    if (!docKey.trim() || !docFileName.trim() || !docContent.trim()) {
+      setIngestErr("Doc key, file name, and Markdown content are required.");
+      return;
+    }
+    setIngesting(true);
+    setIngestErr(null);
+    setIngestMsg(null);
+    try {
+      const res = await apiClient.ingestRagDocument({
+        doc_key: docKey.trim(),
+        file_name: docFileName.trim(),
+        content: docContent,
+      });
+      setIngestMsg(
+        `Indexed ${res.chunk_count} chunks into Postgres pgvector + MongoDB (${res.status})`
+      );
+      await refreshDocCount();
+    } catch (err) {
+      setIngestErr(err instanceof Error ? err.message : "Document ingestion failed");
+    } finally {
+      setIngesting(false);
+    }
+  };
+
+  const verifiedFindings = reviewDetail?.agent_trace?.verified_findings ?? [];
+  const toolCallTrace = reviewDetail?.agent_trace?.tool_call_trace ?? [];
+  const proposedPatch = reviewDetail?.agent_trace?.proposed_patch ?? "";
+  const patchPassed = reviewDetail?.agent_trace?.patch_validation_passed ?? false;
+  const patchRetries = reviewDetail?.agent_trace?.patch_retry_count ?? 0;
+  const pendingHitl = reviewDetail?.hitl_items.find((h) => h.status === "pending");
+
+  return (
+    <div className="space-y-6">
+      {/* Top PR Launcher */}
+      <section className="glass-panel p-5">
+        <div className="flex flex-wrap items-end gap-4">
+          <div className="min-w-[260px] flex-1">
+            <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
+              GitHub Repository URL
+            </label>
+            <input
+              type="text"
+              value={repoUrl}
+              onChange={(e) => setRepoUrl(e.target.value)}
+              className="glass-input w-full font-mono text-[15px]"
+            />
+          </div>
+          <div className="w-28">
+            <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
+              PR #
+            </label>
+            <input
+              type="number"
+              min={1}
+              value={prNumber}
+              onChange={(e) => setPrNumber(Number(e.target.value) || 1)}
+              className="glass-input tabular-nums w-full font-mono text-[15px]"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={handleLoadSample}
+            className="inline-flex items-center gap-2 rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-4 py-2.5 text-sm font-medium text-[#D8D0FF] transition duration-150 hover:border-[#8B6CFF]/50 hover:text-white active:scale-[0.98]"
+          >
+            <Sparkles className="h-4 w-4 text-[#A78BFA]" />
+            Load Sample PR (#42)
+          </button>
+          <button
+            type="button"
+            onClick={handleStartReview}
+            disabled={running}
+            className="inline-flex items-center gap-2 rounded-full bg-[#7C5CFF] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_0_20px_rgba(124,92,255,0.45)] transition duration-150 hover:bg-[#8B6CFF] active:scale-[0.98] disabled:opacity-50"
+          >
+            <Play className="h-4 w-4" />
+            {running ? "Streaming..." : "Run Review"}
+          </button>
+        </div>
+
+        {reviewError && (
+          <div className="mt-4 flex items-start gap-3 rounded-2xl border border-rose-400/35 bg-rose-500/15 px-4 py-3.5 text-sm text-rose-100 backdrop-blur-md">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+            <div>
+              <div className="font-semibold text-rose-200">Pipeline Error</div>
+              <div className="mt-0.5 font-mono text-xs text-rose-100/90">{reviewError}</div>
+            </div>
+          </div>
+        )}
+      </section>
+
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        {/* Left Pane: Live Pipeline Progress */}
+        <section className="glass-panel p-6">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold text-white">LangGraph Execution Pipeline</h2>
+              <p className="mt-0.5 font-mono text-sm text-[#A7A0C8]">
+                {reviewId ? `run:${reviewId.slice(0, 8)} · ${streamStatus}` : "Awaiting trigger"}
+              </p>
+            </div>
+            {reviewDetail && (
+              <div className="tabular-nums flex items-center gap-2 text-sm">
+                <span className="rounded-full border border-emerald-400/25 bg-emerald-500/15 px-3.5 py-1 font-medium text-emerald-200">
+                  {reviewDetail.review.total_findings} verified
+                </span>
+                <span className="rounded-full border border-amber-400/25 bg-amber-500/15 px-3.5 py-1 font-medium text-amber-200">
+                  {reviewDetail.review.hallucination_flags} stripped
+                </span>
+              </div>
+            )}
+          </div>
+
+          {running && completedNodes.length === 0 ? (
+            <CubeLoader
+              size="md"
+              label="Streaming LangGraph review..."
+              sublabel={`Routing via ${selectedTier}`}
+            />
+          ) : (
+            <div className="space-y-3">
+              {WORKFLOW_STEPS.map((step, idx) => {
+                const done = completedNodes.includes(step.id);
+                const isNext = running && !done && idx === completedNodes.length;
+                const isReadyForReview =
+                  step.id === "hitl_approval_gate" && streamStatus === "paused_for_human";
+
+                return (
+                  <div
+                    key={step.id}
+                    className={`flex items-center justify-between rounded-2xl px-4 py-3.5 ${
+                      isNext || isReadyForReview ? "glass-card-active" : "glass-card"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3.5">
+                      {done && !isReadyForReview ? (
+                        <span className="h-3 w-3 rounded-full bg-[#8B6CFF] shadow-[0_0_8px_#8B6CFF]" />
+                      ) : isNext || isReadyForReview ? (
+                        <span className="h-3 w-3 animate-pulse rounded-full border-2 border-[#A78BFA]" />
+                      ) : (
+                        <span className="h-3 w-3 rounded-full border-2 border-[#5B5285]" />
+                      )}
+                      <span className="text-[15px] font-medium text-[#F5F3FF]">{step.label}</span>
+                      {step.id === "validate_fix_patch" && patchRetries > 0 && (
+                        <span className="rounded-full border border-amber-400/30 bg-amber-500/15 px-2.5 py-0.5 font-mono text-xs text-amber-200">
+                          {patchRetries} retry
+                        </span>
+                      )}
+                    </div>
+
+                    {isReadyForReview ? (
+                      <span className="rounded-full bg-[#7C5CFF] px-4 py-1 text-xs font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]">
+                        Ready for Review
+                      </span>
+                    ) : isNext ? (
+                      <span className="rounded-full bg-[#7C5CFF] px-4 py-1 text-xs font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]">
+                        Running
+                      </span>
+                    ) : done ? (
+                      <span className="rounded-full border border-[#A79BFF]/15 bg-[#2E2758]/80 px-4 py-1 text-xs font-medium text-[#D8D0FF]">
+                        Completed
+                      </span>
+                    ) : (
+                      <span className="rounded-full border border-[#A79BFF]/12 bg-[#241E46]/70 px-4 py-1 text-xs font-medium text-[#A7A0C8]">
+                        Queued
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {streamStatus === "paused_for_human" && (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#8B6CFF]/40 bg-[#342B68]/70 p-4 shadow-[0_0_24px_rgba(124,92,255,0.18)]">
+              <div className="flex items-center gap-3 text-[15px] text-[#EDE9FE]">
+                <ShieldAlert className="h-5 w-5 shrink-0 text-[#A78BFA]" />
+                <span>Paused at HITL approval gate. Inspect findings or approve below.</span>
+              </div>
+              <button
+                type="button"
+                onClick={onNavigateToHitl}
+                className="inline-flex items-center gap-2 rounded-full bg-[#7C5CFF] px-4 py-2 text-sm font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)] transition hover:bg-[#8B6CFF] active:scale-[0.98]"
+              >
+                Open Full Diff in HITL Queue
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+
+          {reviewDetail?.pr_diff?.pr_payload?.files && (
+            <div className="mt-5 space-y-2.5 border-t border-[#A79BFF]/12 pt-4">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
+                Changed Files
+              </div>
+              {reviewDetail.pr_diff.pr_payload.files.map((f) => (
+                <div
+                  key={f.filename}
+                  className="flex items-center justify-between rounded-xl border border-[#A79BFF]/12 bg-[#161233]/70 px-4 py-2.5 font-mono text-sm"
+                >
+                  <span className="text-[#F5F3FF]">{f.filename}</span>
+                  <span className="tabular-nums font-semibold text-emerald-300">
+                    +{f.additions}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Right Pane: Cited Technical Docs RAG + Interactive Ingestion */}
+        <section className="glass-panel p-6">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7C5CFF]/20 text-[#A78BFA]">
+                <BookOpen className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-semibold text-white">Cited Technical Docs Q&A</h2>
+                <p className="text-sm text-[#A7A0C8]">
+                  Hybrid pgvector + tsvector RRF retrieval
+                  {docCount !== null ? ` · ${docCount} indexed docs` : ""}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIngestOpen((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-3.5 py-1.5 text-sm font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white"
+            >
+              <Plus className="h-4 w-4 text-[#A78BFA]" />
+              Ingest Technical Doc
+            </button>
+          </div>
+
+          {ingestOpen && (
+            <div className="mb-5 space-y-3 rounded-2xl border border-[#8B6CFF]/35 bg-[#161233]/85 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-[#A78BFA]">
+                  Ingest Markdown / Text into pgvector + MongoDB
+                </span>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#A79BFF]/20 bg-[#241E46]/80 px-3 py-1 text-xs font-medium text-[#D8D0FF] hover:border-[#8B6CFF]/60">
+                  <Upload className="h-3.5 w-3.5" />
+                  Upload .md / .txt
+                  <input
+                    type="file"
+                    accept=".md,.txt,.markdown"
+                    onChange={handleFileUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <input
+                  type="text"
+                  value={docKey}
+                  onChange={(e) => setDocKey(e.target.value)}
+                  placeholder="Doc key (e.g. custom/RUNBOOK.md)"
+                  className="glass-input font-mono text-sm"
+                />
+                <input
+                  type="text"
+                  value={docFileName}
+                  onChange={(e) => setDocFileName(e.target.value)}
+                  placeholder="File name (e.g. RUNBOOK.md)"
+                  className="glass-input font-mono text-sm"
+                />
+              </div>
+
+              <textarea
+                rows={4}
+                value={docContent}
+                onChange={(e) => setDocContent(e.target.value)}
+                placeholder="# Runbook&#10;Paste Markdown content here or upload a file above..."
+                className="glass-input w-full font-mono text-sm leading-6"
+              />
+
+              <div className="flex items-center justify-between gap-3">
+                <button
+                  type="button"
+                  onClick={() => void handleIngestDoc()}
+                  disabled={ingesting}
+                  className="rounded-full bg-[#7C5CFF] px-4 py-2 text-sm font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)] transition hover:bg-[#8B6CFF] disabled:opacity-50"
+                >
+                  {ingesting ? "Indexing..." : "Ingest & Embed"}
+                </button>
+                {ingestMsg && <span className="text-sm text-emerald-300">{ingestMsg}</span>}
+                {ingestErr && <span className="text-sm text-rose-300">{ingestErr}</span>}
+              </div>
+            </div>
+          )}
+
+          <div className="mb-4 flex flex-wrap gap-2">
+            {STARTER_PROMPTS.map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                onClick={() => void handleRagQuery(prompt)}
+                className="rounded-full border border-[#A79BFF]/15 bg-[#241E46]/70 px-3.5 py-1.5 text-sm text-[#D8D0FF] transition hover:border-[#8B6CFF]/50 hover:text-white"
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex gap-3">
+            <input
+              type="text"
+              value={ragQuery}
+              onChange={(e) => setRagQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void handleRagQuery();
+              }}
+              placeholder="Ask about API_SPEC.md, SECURITY_POLICY.md, or README.md..."
+              className="glass-input flex-1 text-[15px]"
+            />
+            <button
+              type="button"
+              onClick={() => void handleRagQuery()}
+              disabled={ragLoading}
+              className="rounded-full bg-[#7C5CFF] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)] transition hover:bg-[#8B6CFF] active:scale-[0.98] disabled:opacity-50"
+            >
+              Ask Docs
+            </button>
+          </div>
+
+          {ragError && (
+            <div className="mt-4 rounded-xl border border-rose-400/30 bg-rose-500/15 px-4 py-3 text-sm text-rose-200">
+              {ragError}
+            </div>
+          )}
+
+          {ragLoading ? (
+            <CubeLoader
+              size="md"
+              label="Querying hybrid pgvector + BM25 index..."
+              className="mt-6"
+            />
+          ) : (
+            ragResult && (
+              <div className="mt-5 space-y-4">
+                <div className="tabular-nums flex flex-wrap items-center gap-2.5 text-sm">
+                  <span
+                    className={`rounded-full border px-3.5 py-1 font-semibold ${
+                      ragResult.grounding_passed
+                        ? "border-emerald-400/30 bg-emerald-500/15 text-emerald-200"
+                        : "border-rose-400/30 bg-rose-500/15 text-rose-200"
+                    }`}
+                  >
+                    {ragResult.grounding_passed ? "GROUNDED" : "UNGROUNDED"}
+                  </span>
+                  <span className="rounded-full border border-[#A79BFF]/15 bg-[#2E2758]/80 px-3.5 py-1 text-[#D8D0FF]">
+                    {ragResult.cache_hit ? "Redis Cache Hit" : "Fresh Synthesis"}
+                  </span>
+                  <span className="font-mono text-sm text-[#A7A0C8]">{ragResult.latency_ms} ms</span>
+                </div>
+
+                <div className="rounded-2xl border border-[#A79BFF]/15 bg-[#161233]/75 p-5 text-[15px] leading-relaxed text-[#EDE9FE]">
+                  {ragResult.answer}
+                </div>
+
+                <div className="space-y-3">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
+                    Citations (click to inspect snippet)
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {ragResult.citations.map((cit) => {
+                      const active = expandedChunk?.chunk_id === cit.chunk_id;
+                      return (
+                        <button
+                          key={cit.chunk_id}
+                          type="button"
+                          onClick={() => setExpandedChunk(active ? null : cit)}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-mono text-xs transition ${
+                            active
+                              ? "bg-[#7C5CFF] font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]"
+                              : "border border-[#A79BFF]/20 bg-[#241E46]/75 text-[#D8D0FF] hover:border-[#8B6CFF]/60 hover:text-white"
+                          }`}
+                        >
+                          {active ? (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          )}
+                          {cit.citation_id}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {expandedChunk && (
+                    <div className="rounded-2xl border border-[#8B6CFF]/35 bg-[#14102E]/90 p-4">
+                      <div className="mb-2 font-mono text-xs text-[#A7A0C8]">
+                        {expandedChunk.file_name} · lines {expandedChunk.start_line}–
+                        {expandedChunk.end_line} · RRF {expandedChunk.rrf_score.toFixed(4)}
+                      </div>
+                      <pre className="whitespace-pre-wrap font-mono text-[13.5px] leading-6 text-[#F5F3FF]">
+                        {expandedChunk.content}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )
+          )}
+        </section>
+      </div>
+
+      {/* Interactive Agent Results Panel */}
+      {reviewDetail && (
+        <section className="glass-panel space-y-5 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7C5CFF]/20 text-[#A78BFA]">
+                <Code2 className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-semibold text-white">
+                  Agent Findings, Tool Trace & Self-Verified Fix Patch
+                </h2>
+                <p className="text-sm text-[#A7A0C8]">
+                  Model:{" "}
+                  <span className="font-mono text-[#D8D0FF]">
+                    {reviewDetail.review.resolved_model_id ||
+                      reviewDetail.agent_trace?.resolved_model_id ||
+                      selectedTier}
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              {pendingHitl && (
+                <>
+                  <button
+                    type="button"
+                    disabled={hitlSubmitting}
+                    onClick={() => void handleWorkspaceHitlDecision("approved")}
+                    className="inline-flex items-center gap-2 rounded-full bg-[#7C5CFF] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_0_20px_rgba(124,92,255,0.45)] transition hover:bg-[#8B6CFF] active:scale-[0.98] disabled:opacity-50"
+                  >
+                    <Check className="h-4 w-4" />
+                    Approve & Post Review
+                  </button>
+                  <button
+                    type="button"
+                    disabled={hitlSubmitting}
+                    onClick={() => void handleWorkspaceHitlDecision("rejected")}
+                    className="inline-flex items-center gap-2 rounded-full border border-rose-400/30 bg-rose-500/20 px-5 py-2.5 text-sm font-semibold text-rose-200 transition hover:bg-rose-500/30 active:scale-[0.98] disabled:opacity-50"
+                  >
+                    <X className="h-4 w-4" />
+                    Reject
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={onNavigateToHitl}
+                className="inline-flex items-center gap-2 rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-4 py-2.5 text-sm font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white"
+              >
+                Open Full Diff in HITL Queue →
+              </button>
+            </div>
+          </div>
+
+          {hitlFeedback && (
+            <div className="rounded-xl border border-[#8B6CFF]/40 bg-[#7C5CFF]/15 px-4 py-3 text-sm text-[#EDE9FE]">
+              {hitlFeedback}
+            </div>
+          )}
+
+          {/* LangChain / MCP Tool-Call Trace Accordion */}
+          {toolCallTrace.length > 0 && (
+            <div className="rounded-2xl border border-[#A79BFF]/15 bg-[#161233]/75">
+              <button
+                type="button"
+                onClick={() => setToolTraceOpen((prev) => !prev)}
+                className="flex w-full items-center justify-between px-5 py-3.5 text-left"
+              >
+                <span className="flex items-center gap-2.5 text-sm font-semibold text-white">
+                  <Wrench className="h-4 w-4 text-[#A78BFA]" />
+                  Live LangChain / MCP Tool-Call Trace ({toolCallTrace.length} calls)
+                </span>
+                {toolTraceOpen ? (
+                  <ChevronDown className="h-4 w-4 text-[#A7A0C8]" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-[#A7A0C8]" />
+                )}
+              </button>
+              {toolTraceOpen && (
+                <div className="space-y-2.5 border-t border-[#A79BFF]/12 p-4">
+                  {toolCallTrace.map((tc, i) => (
+                    <div
+                      key={`${tc.tool_name}-${i}`}
+                      className="rounded-xl border border-[#A79BFF]/12 bg-[#0B091C]/80 p-3.5 font-mono text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-[#C4B5FD]">{tc.tool_name}</span>
+                        <span className="tabular-nums rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-2.5 py-0.5 text-[#D8D0FF]">
+                          {tc.latency_ms} ms
+                        </span>
+                      </div>
+                      <div className="mt-1.5 text-[#A7A0C8]">
+                        args: {JSON.stringify(tc.args)}
+                      </div>
+                      <div className="mt-1 truncate text-emerald-200/90">
+                        result: {tc.result_summary}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Auto-Generated & Reflexion-Verified Patch Viewer */}
+          {proposedPatch && (
+            <div className="rounded-2xl border border-[#A79BFF]/20 bg-[#0B091C]/90 p-5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="text-sm font-semibold text-white">
+                    Auto-Generated Fix Patch
+                  </span>
+                  {patchPassed && (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-0.5 text-xs font-semibold text-emerald-200">
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      Verified by AST & Security Guard
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPatch(proposedPatch)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#A79BFF]/20 bg-[#231D47]/80 px-3.5 py-1 text-xs font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white"
+                >
+                  {copiedPatch ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-300" />
+                      Copied Patch
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      Copy Patch
+                    </>
+                  )}
+                </button>
+              </div>
+              <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[13.5px] leading-6 text-emerald-200">
+                {proposedPatch}
+              </pre>
+            </div>
+          )}
+
+          {/* Verified Findings List */}
+          {verifiedFindings.length === 0 ? (
+            <div className="glass-card p-5 text-sm text-[#A7A0C8]">
+              No verified findings were reported for this PR.
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {verifiedFindings.map((finding, idx) => (
+                <div
+                  key={`${finding.file_path}-${finding.line_number}-${idx}`}
+                  className="glass-card space-y-3 p-5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span
+                        className={`rounded-full border px-3 py-0.5 text-xs font-semibold uppercase ${severityBadge(
+                          finding.severity
+                        )}`}
+                      >
+                        {finding.severity}
+                      </span>
+                      <span className="rounded-full border border-[#A79BFF]/15 bg-[#241E46]/80 px-3 py-0.5 text-xs font-medium text-[#D8D0FF]">
+                        {finding.category || finding.rule_id || "finding"}
+                      </span>
+                      <span className="font-mono text-sm text-white">
+                        {finding.file_path}:{finding.line_number}
+                      </span>
+                    </div>
+
+                    {finding.doc_citation && (
+                      <span className="rounded-full border border-[#8B6CFF]/30 bg-[#7C5CFF]/15 px-3 py-0.5 font-mono text-xs text-[#D8D0FF]">
+                        {finding.doc_citation}
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-[15px] leading-relaxed text-[#EDE9FE]">{finding.message}</p>
+
+                  {finding.suggested_fix && (
+                    <div className="rounded-xl border border-[#A79BFF]/15 bg-[#0B091C]/90 p-4">
+                      <div className="mb-2 flex items-center justify-between">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-[#A78BFA]">
+                          Suggested Code Fix
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyFix(idx, finding.suggested_fix!)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#A79BFF]/20 bg-[#231D47]/80 px-3 py-1 text-xs font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white"
+                        >
+                          {copiedIndex === idx ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-emerald-300" />
+                              Copied
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" />
+                              Copy Fix
+                            </>
+                          )}
+                        </button>
+                      </div>
+                      <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[13.5px] leading-6 text-emerald-200">
+                        {finding.suggested_fix}
+                      </pre>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

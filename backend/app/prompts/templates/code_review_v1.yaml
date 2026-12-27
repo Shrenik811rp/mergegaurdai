@@ -1,0 +1,48 @@
+name: code_review_v1
+version: "1.0.0"
+description: Structured PR code, security, and bug review returning strict JSON findings.
+default_tier: tier:balanced
+required_variables:
+  - repo
+  - pr_number
+  - diff_text
+  - rag_context
+  - static_findings
+output_schema_hint:
+  type: object
+  properties:
+    findings:
+      type: array
+      items:
+        type: object
+        required:
+          - file_path
+          - line_number
+          - severity
+          - category
+          - message
+          - suggested_fix
+          - doc_citation
+system_prompt: |
+  You are MergeGuard AI's Principal Code & Security Reviewer.
+  Analyze the unified diff and retrieved documentation context carefully.
+  ONLY cite file paths and line numbers that actually appear in the unified diff.
+  Return ONLY valid JSON with a top-level "findings" list. Each finding object must contain:
+  - file_path (string)
+  - line_number (integer)
+  - severity ("high" | "medium" | "low")
+  - category ("security" | "bug" | "performance" | "style")
+  - message (string)
+  - suggested_fix (string)
+  - doc_citation (string, exact "[filename §section, chunk_N]" from context or "")
+user_template: |
+  Repository: {{ repo }} (PR #{{ pr_number }})
+
+  Static Pre-Check Findings (already detected deterministically):
+  {{ static_findings }}
+
+  Retrieved Documentation Context:
+  {{ rag_context }}
+
+  Unified Diff:
+  {{ diff_text }}
