@@ -156,9 +156,7 @@ class Settings(BaseSettings):
         async_scheme = "postgresql+asyncpg"
         if self.database_url_override and self.database_url_override.strip():
             raw = self.database_url_override.strip()
-            if raw.startswith("postgres:"):
-                raw = f"{async_scheme}://" + raw.split("://", 1)[1]
-            elif raw.startswith("postgresql:"):
+            if raw.startswith("postgres:") or raw.startswith("postgresql:"):
                 raw = f"{async_scheme}://" + raw.split("://", 1)[1]
             parts = urlsplit(raw)
             if parts.query:

@@ -22,8 +22,10 @@ node_modules/
 frontend/dist/
 .vite/
 
-# Local Antigravity prompt files (anchored to repo root so backend/app/prompts/ stays tracked)
+# Local Antigravity prompt & config files (anchored to repo root so backend/app/prompts/ stays tracked)
 /prompts/
+/.antigravity/
+/ANTIGRAVITY_CHECKLIST.md
 *.prompt.md
 ANTIGRAVITY_PROMPTS.md
 

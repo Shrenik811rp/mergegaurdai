@@ -166,18 +166,18 @@ async def test_health_ready_includes_model_registry() -> None:
 
 
 def test_ci_workflow_and_hooks_exist_and_valid() -> None:
-    """Verify .github/workflows/ci.yml and .antigravity/hooks.json parse cleanly."""
+    """Verify .github/workflows/ci.yml and optional .antigravity/hooks.json parse cleanly."""
     ci_path = REPO_ROOT / ".github" / "workflows" / "ci.yml"
     hooks_path = REPO_ROOT / ".antigravity" / "hooks.json"
 
     assert ci_path.exists()
-    assert hooks_path.exists()
 
     ci_data = yaml.safe_load(ci_path.read_text(encoding="utf-8"))
     assert "jobs" in ci_data
     assert "backend" in ci_data["jobs"]
     assert "frontend" in ci_data["jobs"]
 
-    hooks_data = json.loads(hooks_path.read_text(encoding="utf-8"))
-    assert "hooks" in hooks_data
-    assert len(hooks_data["hooks"]) >= 2
+    if hooks_path.exists():
+        hooks_data = json.loads(hooks_path.read_text(encoding="utf-8"))
+        assert "hooks" in hooks_data
+        assert len(hooks_data["hooks"]) >= 2
