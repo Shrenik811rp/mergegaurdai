@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, X, Download, ShieldCheck, AlertTriangle } from "lucide-react";
 import { apiClient } from "../api/client";
 import { CubeLoader } from "../components/CubeLoader";
+import { safeArray, safeLower, safeString } from "../utils/safe";
 import type { HitlDetailResponse, HitlQueueEntry } from "../types/api";
 
 type FilterTab = "all" | "pending" | "approved" | "rejected";
 
-function renderStatusPill(status: string, selected: boolean) {
-  if (status === "pending") {
+function renderStatusPill(status: unknown, selected: boolean) {
+  const s = safeLower(status);
+  if (s === "pending") {
     return (
       <span
         className={`rounded-full px-3.5 py-1 text-xs font-semibold ${
@@ -49,9 +51,10 @@ export function HitlQueue() {
     setLoadingQueue(true);
     try {
       const resp = await apiClient.listHitlQueue(filter === "all" ? undefined : filter);
-      setItems(resp.items);
-      if (resp.items.length > 0 && !selectedId) {
-        setSelectedId(resp.items[0].hitl_item_id);
+      const list = safeArray<HitlQueueEntry>(resp?.items);
+      setItems(list);
+      if (list.length > 0 && !selectedId) {
+        setSelectedId(list[0].hitl_item_id);
       }
     } finally {
       setLoadingQueue(false);
@@ -96,7 +99,7 @@ export function HitlQueue() {
     }
   };
 
-  const diffLines = (detail?.pr_diff?.pr_payload?.diff_text || "").split("\n");
+  const diffLines = safeString(detail?.pr_diff?.pr_payload?.diff_text).split("\n");
 
   return (
     <div className="space-y-5">

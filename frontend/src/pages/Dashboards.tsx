@@ -11,6 +11,7 @@ import {
 } from "recharts";
 import { apiClient } from "../api/client";
 import { CubeLoader } from "../components/CubeLoader";
+import { safeLower, safeString } from "../utils/safe";
 import type {
   AnalyticsAIResponse,
   AnalyticsBIResponse,
@@ -232,19 +233,33 @@ export function Dashboards() {
               <div className="glass-panel p-6">
                 <h3 className="mb-4 text-lg font-semibold text-white">Dependency Health</h3>
                 <div className="flex flex-wrap gap-3">
-                  {Object.entries(infra.dependencies).map(([name, info]) => (
-                    <div
-                      key={name}
-                      className={`rounded-full border px-4 py-2 font-mono text-sm ${
-                        info.status === "healthy"
-                          ? "border-emerald-400/30 bg-emerald-500/15 text-emerald-200"
-                          : "border-rose-400/30 bg-rose-500/15 text-rose-200"
-                      }`}
-                    >
-                      <span className="font-semibold uppercase">{name}</span>: {info.status}
-                      {info.pgvector ? ` (pgvector: ${info.pgvector})` : ""}
-                    </div>
-                  ))}
+                  {Object.entries(infra.dependencies ?? {}).map(([name, info]) => {
+                    const statusText =
+                      typeof info === "string"
+                        ? info
+                        : safeString(info?.status, "unhealthy");
+                    const pgvText =
+                      typeof info === "object" && info !== null && info.pgvector
+                        ? safeString(info.pgvector)
+                        : "";
+                    const healthy =
+                      safeLower(statusText) === "healthy" &&
+                      (!pgvText || safeLower(pgvText) === "healthy");
+                    return (
+                      <div
+                        key={name}
+                        className={`rounded-full border px-4 py-2 font-mono text-sm ${
+                          healthy
+                            ? "border-emerald-400/30 bg-emerald-500/15 text-emerald-200"
+                            : "border-rose-400/30 bg-rose-500/15 text-rose-200"
+                        }`}
+                      >
+                        <span className="font-semibold uppercase">{name}</span>:{" "}
+                        {healthy ? "healthy" : statusText}
+                        {pgvText ? ` (pgvector: ${pgvText})` : ""}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             </div>

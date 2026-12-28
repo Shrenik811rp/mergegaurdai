@@ -103,7 +103,7 @@ class Settings(BaseSettings):
     model_smoke_test_timeout_sec: float = 8.0
     model_cooldown_sec: int = 120
     min_lightweight_context_tokens: int = 32000
-    llm_request_timeout_sec: float = 30.0
+    llm_request_timeout_sec: float = 60.0
     model_registry_cache_key: str = "models:registry:active"
     model_cooldown_key_prefix: str = "models:cooldown"
 

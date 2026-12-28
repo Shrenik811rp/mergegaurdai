@@ -48,9 +48,17 @@ export interface ModelsRefreshResponse {
   warnings: string[];
 }
 
+export interface HealthDependencyInfo {
+  status?: string;
+  pgvector?: string;
+  note?: string;
+  error?: string;
+  [key: string]: unknown;
+}
+
 export interface HealthReadyResponse {
-  status: "ready" | "degraded";
-  dependencies: Record<string, { status: string; pgvector?: string; note?: string; error?: string }>;
+  status: string;
+  dependencies: Record<string, string | HealthDependencyInfo>;
 }
 
 export interface ReviewStartRequest {
@@ -82,13 +90,17 @@ export interface ReviewSummary {
 }
 
 export interface VerifiedFinding {
-  file_path: string;
-  line_number: number;
-  severity: string;
+  file?: string;
+  file_path?: string;
+  line?: number | null;
+  line_number?: number | null;
+  severity?: string;
   category?: string;
   rule_id?: string;
-  message: string;
+  message?: string;
+  description?: string;
   suggested_fix?: string;
+  fix?: string;
   doc_citation?: string;
   source?: string;
 }

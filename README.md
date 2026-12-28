@@ -4,6 +4,8 @@ MergeGuard AI reviews GitHub pull requests for bugs, security issues, and docume
 
 Most LLM code reviewers fail in predictable ways: they comment on line numbers that do not exist in the diff, cite outdated or invented internal rules, break whenever a vendor deprecates a model ID, or post noisy comments automatically. MergeGuard is built around deterministic guardrails so probabilistic model output is verified before a developer ever sees it.
 
+> **Live Demo:** `https://myprojectmergegaurdai.vercel.app` · **API Docs:** `https://mergeguard-ai-backend.onrender.com/docs` · **Health Check:** `https://mergeguard-ai-backend.onrender.com/health/ready`
+>
 > *No API keys required to try it locally—the app includes a deterministic offline mode that exercises the full pipeline, RAG retrieval, patch loop, and approval queue end to end.*
 
 ---

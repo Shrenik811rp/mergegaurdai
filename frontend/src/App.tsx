@@ -3,11 +3,13 @@ import { GitPullRequest, CheckSquare, FlaskConical, BarChart3, Menu, X } from "l
 import { apiClient } from "./api/client";
 import { FullPagePreloader } from "./components/CubeLoader";
 import { DynamicModelSelector } from "./components/DynamicModelSelector";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Dashboards } from "./pages/Dashboards";
 import { HitlQueue } from "./pages/HitlQueue";
 import { PromptLab } from "./pages/PromptLab";
 import { ReviewWorkspace } from "./pages/ReviewWorkspace";
-import type { CapabilityTier, HealthReadyResponse } from "./types/api";
+import { safeLower, safeString } from "./utils/safe";
+import type { CapabilityTier, HealthDependencyInfo, HealthReadyResponse } from "./types/api";
 
 type NavPage = "workspace" | "hitl" | "prompts" | "dashboards";
 
@@ -101,12 +103,31 @@ export function App() {
   }, []);
 
   const currentNav = NAV_ITEMS.find((n) => n.id === page) ?? NAV_ITEMS[0];
-  const isReady = health?.status === "ready";
-  const depCount = health ? Object.keys(health.dependencies).length : 4;
+  const topStatus = safeLower(health?.status);
+  const depEntries = Object.entries(health?.dependencies ?? {}) as Array<
+    [string, string | HealthDependencyInfo]
+  >;
+
+  const isDepHealthy = (dep: string | HealthDependencyInfo): boolean => {
+    if (typeof dep === "string") {
+      const s = safeLower(dep);
+      return s === "healthy" || s === "ready" || s === "ok";
+    }
+    const statusOk = safeLower(dep?.status) === "healthy";
+    const pgvectorOk =
+      dep?.pgvector === undefined || safeLower(dep.pgvector) === "healthy";
+    return statusOk && pgvectorOk;
+  };
+
+  const formatDepStatus = (dep: string | HealthDependencyInfo): string =>
+    isDepHealthy(dep) ? "healthy" : safeString(typeof dep === "string" ? dep : dep?.status, "unhealthy");
+
+  const isReady =
+    (topStatus === "ready" || topStatus === "healthy" || topStatus === "ok") &&
+    depEntries.every(([, dep]) => isDepHealthy(dep));
+  const depCount = depEntries.length || 4;
   const depTooltip = health
-    ? Object.entries(health.dependencies)
-        .map(([k, v]) => `${k}: ${v.status}`)
-        .join(" | ")
+    ? depEntries.map(([k, v]) => `${k}: ${formatDepStatus(v)}`).join(" | ")
     : "Backend unreachable";
 
   const sidebarContent = (
@@ -197,8 +218,9 @@ export function App() {
   );
 
   return (
-    <div className="midnight-canvas flex min-h-screen text-[15px] leading-relaxed text-[#EDE9FE]">
-      <FullPagePreloader visible={booting} />
+    <ErrorBoundary scopeLabel="MergeGuard Application">
+      <div className="midnight-canvas flex min-h-screen text-[15px] leading-relaxed text-[#EDE9FE]">
+        <FullPagePreloader visible={booting} />
 
       {/* Desktop Left Rail */}
       <aside className="hidden w-[264px] shrink-0 border-r border-[#A79BFF]/12 bg-[#14102E]/70 backdrop-blur-xl lg:block">
@@ -240,19 +262,22 @@ export function App() {
           <DynamicModelSelector selectedTier={selectedTier} onTierChange={setSelectedTier} />
         </header>
 
-        <main className="mx-auto w-full max-w-[1480px] flex-1 p-6">
-          {page === "workspace" && (
-            <ReviewWorkspace
-              selectedTier={selectedTier}
-              onNavigateToHitl={() => setPage("hitl")}
-            />
-          )}
-          {page === "hitl" && <HitlQueue />}
-          {page === "prompts" && <PromptLab />}
-          {page === "dashboards" && <Dashboards />}
-        </main>
+          <main className="mx-auto w-full max-w-[1480px] flex-1 p-6">
+            <ErrorBoundary key={page} scopeLabel={currentNav.label}>
+              {page === "workspace" && (
+                <ReviewWorkspace
+                  selectedTier={selectedTier}
+                  onNavigateToHitl={() => setPage("hitl")}
+                />
+              )}
+              {page === "hitl" && <HitlQueue />}
+              {page === "prompts" && <PromptLab />}
+              {page === "dashboards" && <Dashboards />}
+            </ErrorBoundary>
+          </main>
+        </div>
       </div>
-    </div>
+    </ErrorBoundary>
   );
 }
 

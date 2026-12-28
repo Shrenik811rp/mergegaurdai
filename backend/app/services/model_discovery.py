@@ -195,7 +195,7 @@ class ModelDiscoveryService:
             else ""
         )
         url = f"{self._settings.gemini_api_base_url.rstrip('/')}/models"
-        resp = await client.get(url, params={"key": key})
+        resp = await client.get(url, headers={"x-goog-api-key": key})
         resp.raise_for_status()
         payload = resp.json()
 

@@ -131,7 +131,7 @@ class EmbeddingService:
             for text in texts:
                 resp = await client.post(
                     url,
-                    params={"key": key},
+                    headers={"x-goog-api-key": key},
                     json={"content": {"parts": [{"text": text}]}},
                 )
                 resp.raise_for_status()

@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { apiClient } from "../api/client";
 import { CubeLoader } from "../components/CubeLoader";
+import { safeArray, safeLower, safeString } from "../utils/safe";
 import type {
   CapabilityTier,
   RAGQueryResponse,
@@ -48,8 +49,8 @@ const STARTER_PROMPTS = [
   "What non-root Docker user is required?",
 ];
 
-function severityBadge(severity: string) {
-  const s = severity.toLowerCase();
+function severityBadge(severity: unknown) {
+  const s = safeLower(severity, "medium");
   if (s === "critical" || s === "high") {
     return "border-rose-400/30 bg-rose-500/15 text-rose-200";
   }
@@ -279,12 +280,16 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
     }
   };
 
-  const verifiedFindings = reviewDetail?.agent_trace?.verified_findings ?? [];
-  const toolCallTrace = reviewDetail?.agent_trace?.tool_call_trace ?? [];
-  const proposedPatch = reviewDetail?.agent_trace?.proposed_patch ?? "";
-  const patchPassed = reviewDetail?.agent_trace?.patch_validation_passed ?? false;
-  const patchRetries = reviewDetail?.agent_trace?.patch_retry_count ?? 0;
-  const pendingHitl = reviewDetail?.hitl_items.find((h) => h.status === "pending");
+  const verifiedFindings = safeArray(reviewDetail?.agent_trace?.verified_findings);
+  const toolCallTrace = safeArray(reviewDetail?.agent_trace?.tool_call_trace);
+  const proposedPatch = safeString(reviewDetail?.agent_trace?.proposed_patch);
+  const patchPassed = Boolean(reviewDetail?.agent_trace?.patch_validation_passed);
+  const patchRetries = Number(reviewDetail?.agent_trace?.patch_retry_count ?? 0);
+  const pendingHitl = safeArray(reviewDetail?.hitl_items).find(
+    (h) => safeLower(h?.status) === "pending"
+  );
+  const changedFiles = safeArray(reviewDetail?.pr_diff?.pr_payload?.files);
+  const ragCitations = safeArray(ragResult?.citations);
 
   return (
     <div className="space-y-6">
@@ -292,10 +297,15 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
       <section className="glass-panel p-5">
         <div className="flex flex-wrap items-end gap-4">
           <div className="min-w-[260px] flex-1">
-            <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
+            <label
+              htmlFor="pr-repo-url"
+              className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]"
+            >
               GitHub Repository URL
             </label>
             <input
+              id="pr-repo-url"
+              name="repo_url"
               type="text"
               value={repoUrl}
               onChange={(e) => setRepoUrl(e.target.value)}
@@ -303,10 +313,15 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
             />
           </div>
           <div className="w-28">
-            <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
+            <label
+              htmlFor="pr-number"
+              className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]"
+            >
               PR #
             </label>
             <input
+              id="pr-number"
+              name="pr_number"
               type="number"
               min={1}
               value={prNumber}
@@ -443,19 +458,19 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
             </div>
           )}
 
-          {reviewDetail?.pr_diff?.pr_payload?.files && (
+          {changedFiles.length > 0 && (
             <div className="mt-5 space-y-2.5 border-t border-[#A79BFF]/12 pt-4">
               <div className="text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
                 Changed Files
               </div>
-              {reviewDetail.pr_diff.pr_payload.files.map((f) => (
+              {changedFiles.map((f, idx) => (
                 <div
-                  key={f.filename}
+                  key={`${safeString(f?.filename, "file")}-${idx}`}
                   className="flex items-center justify-between rounded-xl border border-[#A79BFF]/12 bg-[#161233]/70 px-4 py-2.5 font-mono text-sm"
                 >
-                  <span className="text-[#F5F3FF]">{f.filename}</span>
+                  <span className="text-[#F5F3FF]">{safeString(f?.filename, "unknown")}</span>
                   <span className="tabular-nums font-semibold text-emerald-300">
-                    +{f.additions}
+                    +{Number(f?.additions ?? 0)}
                   </span>
                 </div>
               ))}
@@ -561,7 +576,12 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
           </div>
 
           <div className="flex gap-3">
+            <label htmlFor="rag-docs-query" className="sr-only">
+              Technical documentation question
+            </label>
             <input
+              id="rag-docs-query"
+              name="rag_query"
               type="text"
               value={ragQuery}
               onChange={(e) => setRagQuery(e.target.value)}
@@ -621,7 +641,7 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
                     Citations (click to inspect snippet)
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    {ragResult.citations.map((cit) => {
+                    {ragCitations.map((cit) => {
                       const active = expandedChunk?.chunk_id === cit.chunk_id;
                       return (
                         <button
@@ -639,7 +659,7 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
                           ) : (
                             <ChevronRight className="h-3.5 w-3.5" />
                           )}
-                          {cit.citation_id}
+                          {safeString(cit.citation_id)}
                         </button>
                       );
                     })}
@@ -745,25 +765,33 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
               </button>
               {toolTraceOpen && (
                 <div className="space-y-2.5 border-t border-[#A79BFF]/12 p-4">
-                  {toolCallTrace.map((tc, i) => (
-                    <div
-                      key={`${tc.tool_name}-${i}`}
-                      className="rounded-xl border border-[#A79BFF]/12 bg-[#0B091C]/80 p-3.5 font-mono text-xs"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-[#C4B5FD]">{tc.tool_name}</span>
-                        <span className="tabular-nums rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-2.5 py-0.5 text-[#D8D0FF]">
-                          {tc.latency_ms} ms
-                        </span>
+                  {toolCallTrace.map((tc, i) => {
+                    const toolName = safeString(tc?.tool_name, "unknown_tool");
+                    const latencyMs = Number(tc?.latency_ms ?? 0);
+                    const resultSummary =
+                      typeof tc?.result_summary === "string"
+                        ? tc.result_summary
+                        : JSON.stringify(tc?.result_summary ?? "");
+                    return (
+                      <div
+                        key={`${toolName}-${i}`}
+                        className="rounded-xl border border-[#A79BFF]/12 bg-[#0B091C]/80 p-3.5 font-mono text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-[#C4B5FD]">{toolName}</span>
+                          <span className="tabular-nums rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-2.5 py-0.5 text-[#D8D0FF]">
+                            {latencyMs} ms
+                          </span>
+                        </div>
+                        <div className="mt-1.5 text-[#A7A0C8]">
+                          args: {JSON.stringify(tc?.args ?? {})}
+                        </div>
+                        <div className="mt-1 truncate text-emerald-200/90">
+                          result: {resultSummary}
+                        </div>
                       </div>
-                      <div className="mt-1.5 text-[#A7A0C8]">
-                        args: {JSON.stringify(tc.args)}
-                      </div>
-                      <div className="mt-1 truncate text-emerald-200/90">
-                        result: {tc.result_summary}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -815,68 +843,80 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
             </div>
           ) : (
             <div className="space-y-4">
-              {verifiedFindings.map((finding, idx) => (
-                <div
-                  key={`${finding.file_path}-${finding.line_number}-${idx}`}
-                  className="glass-card space-y-3 p-5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <span
-                        className={`rounded-full border px-3 py-0.5 text-xs font-semibold uppercase ${severityBadge(
-                          finding.severity
-                        )}`}
-                      >
-                        {finding.severity}
-                      </span>
-                      <span className="rounded-full border border-[#A79BFF]/15 bg-[#241E46]/80 px-3 py-0.5 text-xs font-medium text-[#D8D0FF]">
-                        {finding.category || finding.rule_id || "finding"}
-                      </span>
-                      <span className="font-mono text-sm text-white">
-                        {finding.file_path}:{finding.line_number}
-                      </span>
+              {verifiedFindings.map((finding, idx) => {
+                const filePath = safeString(finding?.file ?? finding?.file_path, "unknown");
+                const lineNumber = finding?.line ?? finding?.line_number ?? null;
+                const severity = safeString(finding?.severity, "medium");
+                const category = safeString(
+                  finding?.category ?? finding?.rule_id,
+                  "code_review"
+                );
+                const message = safeString(finding?.message ?? finding?.description);
+                const suggestedFix = safeString(finding?.suggested_fix ?? finding?.fix);
+                const docCitation = safeString(finding?.doc_citation);
+                return (
+                  <div
+                    key={`${filePath}-${String(lineNumber ?? idx)}-${idx}`}
+                    className="glass-card space-y-3 p-5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span
+                          className={`rounded-full border px-3 py-0.5 text-xs font-semibold uppercase ${severityBadge(
+                            severity
+                          )}`}
+                        >
+                          {severity}
+                        </span>
+                        <span className="rounded-full border border-[#A79BFF]/15 bg-[#241E46]/80 px-3 py-0.5 text-xs font-medium text-[#D8D0FF]">
+                          {category}
+                        </span>
+                        <span className="font-mono text-sm text-white">
+                          {lineNumber !== null ? `${filePath}:${lineNumber}` : filePath}
+                        </span>
+                      </div>
+
+                      {docCitation && (
+                        <span className="rounded-full border border-[#8B6CFF]/30 bg-[#7C5CFF]/15 px-3 py-0.5 font-mono text-xs text-[#D8D0FF]">
+                          {docCitation}
+                        </span>
+                      )}
                     </div>
 
-                    {finding.doc_citation && (
-                      <span className="rounded-full border border-[#8B6CFF]/30 bg-[#7C5CFF]/15 px-3 py-0.5 font-mono text-xs text-[#D8D0FF]">
-                        {finding.doc_citation}
-                      </span>
+                    <p className="text-[15px] leading-relaxed text-[#EDE9FE]">{message}</p>
+
+                    {suggestedFix && (
+                      <div className="rounded-xl border border-[#A79BFF]/15 bg-[#0B091C]/90 p-4">
+                        <div className="mb-2 flex items-center justify-between">
+                          <span className="text-xs font-semibold uppercase tracking-wider text-[#A78BFA]">
+                            Suggested Code Fix
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyFix(idx, suggestedFix)}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#A79BFF]/20 bg-[#231D47]/80 px-3 py-1 text-xs font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white"
+                          >
+                            {copiedIndex === idx ? (
+                              <>
+                                <Check className="h-3.5 w-3.5 text-emerald-300" />
+                                Copied
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3.5 w-3.5" />
+                                Copy Fix
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[13.5px] leading-6 text-emerald-200">
+                          {suggestedFix}
+                        </pre>
+                      </div>
                     )}
                   </div>
-
-                  <p className="text-[15px] leading-relaxed text-[#EDE9FE]">{finding.message}</p>
-
-                  {finding.suggested_fix && (
-                    <div className="rounded-xl border border-[#A79BFF]/15 bg-[#0B091C]/90 p-4">
-                      <div className="mb-2 flex items-center justify-between">
-                        <span className="text-xs font-semibold uppercase tracking-wider text-[#A78BFA]">
-                          Suggested Code Fix
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyFix(idx, finding.suggested_fix!)}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[#A79BFF]/20 bg-[#231D47]/80 px-3 py-1 text-xs font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white"
-                        >
-                          {copiedIndex === idx ? (
-                            <>
-                              <Check className="h-3.5 w-3.5 text-emerald-300" />
-                              Copied
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3.5 w-3.5" />
-                              Copy Fix
-                            </>
-                          )}
-                        </button>
-                      </div>
-                      <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[13.5px] leading-6 text-emerald-200">
-                        {finding.suggested_fix}
-                      </pre>
-                    </div>
-                  )}
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </section>

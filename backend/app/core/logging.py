@@ -1,10 +1,24 @@
 """Structured JSON logging configuration using structlog."""
 
 import logging
+import re
 import sys
 from typing import Any, TextIO, cast
 
 import structlog
+
+_SECRET_QUERY_RE = re.compile(r"([?&](?:key|api_key|token)=)[^&\s'\"]+", re.IGNORECASE)
+
+
+def redact_secrets(text: str) -> str:
+    """Redact sensitive query parameter values such as ?key=... or &api_key=... from text."""
+    return _SECRET_QUERY_RE.sub(r"\1REDACTED", text)
+
+
+def format_exception_for_log(exc: BaseException) -> str:
+    """Format an exception with its class name and redacted message (never blank)."""
+    msg = redact_secrets(str(exc).strip())
+    return f"{type(exc).__name__}: {msg}" if msg else type(exc).__name__
 
 
 class _DynamicStdout:
@@ -27,6 +41,8 @@ def configure_logging(log_level: str = "INFO") -> None:
         level=numeric_level,
         force=True,
     )
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
     shared_processors: list[structlog.types.Processor] = [
         structlog.contextvars.merge_contextvars,

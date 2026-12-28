@@ -4,7 +4,7 @@ import httpx
 import redis.asyncio as aioredis
 
 from app.core.config import CapabilityTier, Settings, get_settings
-from app.core.logging import get_logger
+from app.core.logging import format_exception_for_log, get_logger
 from app.db.redis import get_redis_client
 from app.services.model_discovery import (
     DiscoveredModel,
@@ -140,7 +140,7 @@ class ModelRegistryService:
                 "smoke_test_failed",
                 provider=candidate.provider,
                 model_id=candidate.model_id,
-                error=str(exc),
+                error=format_exception_for_log(exc),
             )
             candidate.status = "UNAVAILABLE"
             return False
@@ -161,7 +161,7 @@ class ModelRegistryService:
             )
             return await client.post(
                 url,
-                params={"key": key},
+                headers={"x-goog-api-key": key},
                 json={
                     "contents": [{"parts": [{"text": "ping"}]}],
                     "generationConfig": {"maxOutputTokens": 5},

@@ -1,12 +1,18 @@
 """Unit tests for cloud deployment configs, DB URL normalization, and Git tracking."""
 
+import asyncio
 import json
 import subprocess
 from pathlib import Path
 
+import httpx
 import yaml
 
 from app.core.config import Settings
+from app.core.logging import format_exception_for_log, redact_secrets
+from app.services.llm_router import LLMCompletionRequest, LLMMessage, LLMRouter
+from app.services.model_discovery import DiscoveredModel
+from app.services.model_registry import ModelRegistryService
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -68,3 +74,57 @@ def test_prompts_tracked_and_deploy_manifests_valid() -> None:
     render_cfg = yaml.safe_load((REPO_ROOT / "render.yaml").read_text(encoding="utf-8"))
     assert render_cfg["services"][0]["dockerfilePath"] == "./backend/Dockerfile"
     assert render_cfg["services"][0]["dockerContext"] == "."
+
+
+async def test_gemini_uses_header_not_query_key_and_redacts_timeout_logs() -> None:
+    """Verify Gemini requests send x-goog-api-key header (never ?key=) and log ReadTimeout."""
+    captured_urls: list[str] = []
+    captured_headers: list[dict[str, str]] = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        captured_urls.append(str(request.url))
+        captured_headers.append(dict(request.headers))
+        return httpx.Response(
+            200,
+            json={
+                "candidates": [{"content": {"parts": [{"text": "ok"}]}}],
+                "usageMetadata": {"promptTokenCount": 2, "candidatesTokenCount": 1},
+            },
+        )
+
+    transport = httpx.MockTransport(_handler)
+    async with httpx.AsyncClient(transport=transport) as client:
+        settings = Settings(GEMINI_API_KEY="AIzaFakeTestKeyForUnitCheck")  # type: ignore[call-arg]
+        registry = ModelRegistryService(settings=settings, http_client=client)
+        router = LLMRouter(registry=registry, settings=settings, http_client=client)
+        candidate = DiscoveredModel(
+            provider="gemini",
+            model_id="gemini-flash-test",
+            canonical_id="gemini/gemini-flash-test",
+            modality="chat",
+            context_window=32000,
+        )
+        await asyncio.wait_for(
+            router._call_gemini(
+                client,
+                candidate,
+                LLMCompletionRequest(
+                    model="tier:lightweight",
+                    messages=[LLMMessage(role="user", content="hi")],
+                ),
+            ),
+            timeout=10,
+        )
+        await asyncio.wait_for(registry.smoke_test_model(candidate), timeout=10)
+
+    assert len(captured_urls) == 2
+    for url, headers in zip(captured_urls, captured_headers, strict=True):
+        assert "key=" not in url
+        assert headers.get("x-goog-api-key") == "AIzaFakeTestKeyForUnitCheck"
+
+    empty_timeout = httpx.ReadTimeout("")
+    assert format_exception_for_log(empty_timeout) == "ReadTimeout"
+    assert (
+        redact_secrets("https://example.test/v1/models?key=SECRET123&alt=json")
+        == "https://example.test/v1/models?key=REDACTED&alt=json"
+    )

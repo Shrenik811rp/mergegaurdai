@@ -77,6 +77,51 @@ def _parse_json_findings(raw_text: str, key: str) -> list[dict[str, Any]]:
     return []
 
 
+def _normalize_finding(finding: dict[str, Any]) -> dict[str, Any]:
+    """Normalize finding aliases and defaults so UI/API consumers never hit missing keys."""
+    file_val = str(finding.get("file_path") or finding.get("file") or "unknown")
+    raw_line = finding.get("line_number")
+    if raw_line is None:
+        raw_line = finding.get("line")
+    try:
+        line_val = int(raw_line) if raw_line is not None else 0
+    except (TypeError, ValueError):
+        line_val = 0
+    severity_val = str(finding.get("severity") or "medium").strip().lower() or "medium"
+    category_val = str(finding.get("category") or finding.get("rule_id") or "code_review")
+    rule_id_val = str(finding.get("rule_id") or category_val)
+    message_val = str(finding.get("message") or finding.get("description") or "")
+    fix_val = str(finding.get("suggested_fix") or finding.get("fix") or "")
+    citation_val = str(finding.get("doc_citation") or "")
+    return {
+        **finding,
+        "file": file_val,
+        "file_path": file_val,
+        "line": line_val,
+        "line_number": line_val,
+        "severity": severity_val,
+        "category": category_val,
+        "rule_id": rule_id_val,
+        "message": message_val,
+        "suggested_fix": fix_val,
+        "doc_citation": citation_val,
+    }
+
+
+def _normalize_tool_trace_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    """Ensure tool_call_trace entries always carry string tool_name and float latency_ms."""
+    raw_latency = entry.get("latency_ms", 0.0)
+    try:
+        latency_val = float(raw_latency)
+    except (TypeError, ValueError):
+        latency_val = 0.0
+    return {
+        **entry,
+        "tool_name": str(entry.get("tool_name") or "unknown_tool"),
+        "latency_ms": latency_val,
+    }
+
+
 def _extract_changed_files_code(diff_text: str) -> dict[str, str]:
     """Extract added lines grouped by file path from a unified diff for static checks."""
     files: dict[str, list[str]] = {}
@@ -586,8 +631,16 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
 
             verified_llm.append(finding)
 
-        merged = [*state.get("static_findings", []), *verified_llm][
-            : settings.agent_max_findings
+        merged = [
+            _normalize_finding(item)
+            for item in [*state.get("static_findings", []), *verified_llm][
+                : settings.agent_max_findings
+            ]
+        ]
+        normalized_tool_trace = [
+            _normalize_tool_trace_entry(e)
+            for e in state.get("tool_call_trace", [])
+            if isinstance(e, dict)
         ]
 
         telemetry = state.get("telemetry", {})
@@ -614,6 +667,7 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
                     "thread_id": state["thread_id"],
                     "resolved_model_id": state.get("resolved_model_id"),
                     "verified_findings": merged,
+                    "tool_call_trace": normalized_tool_trace,
                     "hallucination_flags": hallucination_flags,
                     "hallucination_reasons": reasons,
                     "telemetry": telemetry,
@@ -626,6 +680,7 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
 
         return {
             "verified_findings": merged,
+            "tool_call_trace": normalized_tool_trace,
             "hallucination_flags": hallucination_flags,
             "hallucination_reasons": reasons,
             "node_trace": trace,

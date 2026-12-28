@@ -9,7 +9,7 @@ import httpx
 from pydantic import BaseModel, Field
 
 from app.core.config import Settings, get_settings
-from app.core.logging import get_logger
+from app.core.logging import format_exception_for_log, get_logger, redact_secrets
 from app.services.model_discovery import DiscoveredModel
 from app.services.model_registry import ModelRegistryService
 
@@ -155,7 +155,7 @@ class LLMRouter:
             self._logger.warning(
                 "llm_router_offline_fallback",
                 tier=tier,
-                reason=str(exc),
+                reason=redact_secrets(str(exc)),
                 request_id=request_id,
             )
             has_tool_results = any(m.role == "tool" for m in messages)
@@ -242,14 +242,15 @@ class LLMRouter:
                     "llm_failover_triggered",
                     provider=candidate.provider,
                     model_id=candidate.model_id,
-                    error=str(exc),
+                    error=format_exception_for_log(exc),
                     request_id=request.request_id,
                 )
                 last_error = exc
                 continue
 
+        detail = format_exception_for_log(last_error) if last_error is not None else "unknown"
         raise RuntimeError(
-            f"All candidate models failed for '{request.model}': {last_error}"
+            f"All candidate models failed for '{request.model}': {detail}"
         )
 
     async def _dispatch_provider(
@@ -365,7 +366,7 @@ class LLMRouter:
             if gemini_tools:
                 body["tools"] = gemini_tools
 
-        resp = await client.post(url, params={"key": key}, json=body)
+        resp = await client.post(url, headers={"x-goog-api-key": key}, json=body)
         resp.raise_for_status()
         data: dict[str, Any] = resp.json()
         parts = data["candidates"][0]["content"].get("parts", [])
