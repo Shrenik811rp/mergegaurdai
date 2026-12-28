@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Copy, Check, RefreshCw, ArrowRight } from "lucide-react";
 import { apiClient } from "../api/client";
 import { CubeLoader } from "../components/CubeLoader";
-import { safeArray } from "../utils/safe";
+import { formatRepoSlug, safeArray } from "../utils/safe";
 import type { WebhookRecentRun } from "../types/api";
 
 interface AutoAgentsProps {
@@ -59,9 +59,12 @@ export function AutoAgents({ onNavigateToHitl }: AutoAgentsProps) {
 
   return (
     <div className="space-y-8">
-      <div className="grid grid-cols-1 gap-7 xl:grid-cols-2">
+      <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-2">
         {/* Local Project Watcher */}
-        <section className="surface-panel space-y-5 p-7" data-tour="auto-agents-watcher">
+        <section
+          className="surface-panel flex flex-col space-y-5 p-7"
+          data-tour="auto-agents-watcher"
+        >
           <div className="border-b border-white/[0.08] pb-4">
             <h2 className="text-[19px] font-semibold tracking-[-0.015em] text-[#F5F7FA]">
               Local Project Watcher
@@ -72,30 +75,30 @@ export function AutoAgents({ onNavigateToHitl }: AutoAgentsProps) {
             </p>
           </div>
 
-          <div className="rounded-lg border border-white/[0.08] bg-[#0C0E13] p-4">
-            <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[13px] font-medium uppercase tracking-[0.06em] text-[#9AA4B5]">
                 Run in your local repository
               </span>
               <button
                 type="button"
                 onClick={() => void copyText(cliCommand, "cli")}
-                className="btn-secondary min-h-[38px] px-3.5 py-1.5 text-[14px]"
+                className="btn-secondary h-8 min-h-[32px] shrink-0 px-3 py-1 text-[13px]"
               >
                 {copiedCli ? (
                   <>
-                    <Check className="h-4 w-4 text-[#34D399]" />
+                    <Check className="h-3.5 w-3.5 text-[#34D399]" />
                     Copied
                   </>
                 ) : (
                   <>
-                    <Copy className="h-4 w-4" />
+                    <Copy className="h-3.5 w-3.5" />
                     Copy CLI
                   </>
                 )}
               </button>
             </div>
-            <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[14px] leading-7 text-[#34D399]">
+            <pre className="scroll-code w-full overflow-x-auto whitespace-pre rounded-lg border border-white/[0.08] bg-[#0C0E13] px-4 py-3.5 font-mono text-[13.5px] leading-6 text-[#34D399]">
               {cliCommand}
             </pre>
           </div>
@@ -108,7 +111,7 @@ export function AutoAgents({ onNavigateToHitl }: AutoAgentsProps) {
         </section>
 
         {/* GitHub Webhook Receiver */}
-        <section className="surface-panel space-y-5 p-7">
+        <section className="surface-panel flex flex-col space-y-5 p-7">
           <div className="border-b border-white/[0.08] pb-4">
             <h2 className="text-[19px] font-semibold tracking-[-0.015em] text-[#F5F7FA]">
               GitHub Pull Request Webhook
@@ -120,48 +123,57 @@ export function AutoAgents({ onNavigateToHitl }: AutoAgentsProps) {
             </p>
           </div>
 
-          <div className="rounded-lg border border-white/[0.08] bg-[#0C0E13] p-4">
-            <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[13px] font-medium uppercase tracking-[0.06em] text-[#9AA4B5]">
                 Payload URL
               </span>
               <button
                 type="button"
                 onClick={() => void copyText(webhookUrl, "hook")}
-                className="btn-secondary min-h-[38px] px-3.5 py-1.5 text-[14px]"
+                className="btn-secondary h-8 min-h-[32px] shrink-0 px-3 py-1 text-[13px]"
               >
                 {copiedHook ? (
                   <>
-                    <Check className="h-4 w-4 text-[#34D399]" />
+                    <Check className="h-3.5 w-3.5 text-[#34D399]" />
                     Copied
                   </>
                 ) : (
                   <>
-                    <Copy className="h-4 w-4" />
+                    <Copy className="h-3.5 w-3.5" />
                     Copy URL
                   </>
                 )}
               </button>
             </div>
-            <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[14px] leading-7 text-[#F5F7FA]">
+            <pre className="scroll-code w-full overflow-x-auto whitespace-pre rounded-lg border border-white/[0.08] bg-[#0C0E13] px-4 py-3.5 font-mono text-[13.5px] leading-6 text-[#F5F7FA]">
               {webhookUrl}
             </pre>
           </div>
 
-          <ol className="list-decimal space-y-2 pl-5 text-[15.5px] leading-relaxed text-[#B6BFCF]">
-            <li>
-              Set Content type to <code className="text-[#F5F7FA]">application/json</code> in GitHub
-              Repo Settings → Webhooks.
-            </li>
-            <li>
-              Set <code className="text-[#F5F7FA]">GITHUB_WEBHOOK_SECRET</code> in backend env vars
-              to enforce HMAC-SHA256 (<code className="text-[#F5F7FA]">X-Hub-Signature-256</code>).
-            </li>
-            <li>
-              Select <strong className="text-[#F5F7FA]">Let me select individual events</strong> →
-              check <strong className="text-[#F5F7FA]">Pull requests</strong>.
-            </li>
-          </ol>
+          <div className="space-y-2 text-[15.5px] leading-relaxed text-[#B6BFCF]">
+            <div className="grid grid-cols-[20px_1fr] gap-x-2">
+              <span className="tabular-nums font-mono text-[#8B95A7]">1.</span>
+              <span>
+                Set Content type to <code className="text-[#F5F7FA]">application/json</code> in
+                GitHub Repo Settings → Webhooks.
+              </span>
+            </div>
+            <div className="grid grid-cols-[20px_1fr] gap-x-2">
+              <span className="tabular-nums font-mono text-[#8B95A7]">2.</span>
+              <span>
+                Set <code className="text-[#F5F7FA]">GITHUB_WEBHOOK_SECRET</code> in backend env
+                vars to enforce HMAC-SHA256 (<code className="text-[#F5F7FA]">X-Hub-Signature-256</code>).
+              </span>
+            </div>
+            <div className="grid grid-cols-[20px_1fr] gap-x-2">
+              <span className="tabular-nums font-mono text-[#8B95A7]">3.</span>
+              <span>
+                Select <strong className="text-[#F5F7FA]">Let me select individual events</strong> →
+                check <strong className="text-[#F5F7FA]">Pull requests</strong>.
+              </span>
+            </div>
+          </div>
         </section>
       </div>
 
@@ -179,7 +191,7 @@ export function AutoAgents({ onNavigateToHitl }: AutoAgentsProps) {
           <button
             type="button"
             onClick={() => void loadRuns()}
-            className="btn-secondary min-h-[38px] px-3.5 py-2 text-[14px]"
+            className="btn-secondary h-10 min-h-[40px] px-3.5 py-2 text-[14px]"
           >
             <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-[#34D399]" : ""}`} />
             Refresh
@@ -207,7 +219,7 @@ export function AutoAgents({ onNavigateToHitl }: AutoAgentsProps) {
                       {run.trigger_source}
                     </span>
                     <span className="font-mono text-[15px] font-medium text-[#F5F7FA]">
-                      {run.repo_url}
+                      {formatRepoSlug(run.repo_url)}
                       {run.pr_number > 0 ? ` #${run.pr_number}` : ""}
                     </span>
                   </div>
@@ -219,7 +231,7 @@ export function AutoAgents({ onNavigateToHitl }: AutoAgentsProps) {
                 <button
                   type="button"
                   onClick={onNavigateToHitl}
-                  className="btn-primary min-h-[38px] px-4 py-2 text-[14px]"
+                  className="btn-primary h-10 min-h-[40px] px-4 py-2 text-[14px]"
                 >
                   Open in HITL Queue
                   <ArrowRight className="h-4 w-4" />

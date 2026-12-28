@@ -249,6 +249,8 @@ export interface HitlDetailResponse {
   proposed_patch?: string;
   patch_validation_passed?: boolean;
   tool_call_trace?: ToolCallTraceEntry[];
+  node_trace?: string[];
+  trace_count?: number;
   revision_count?: number;
   revision_history?: RevisionHistoryEntry[];
   diff_source?: string;
@@ -268,6 +270,7 @@ export interface HitlDetailResponse {
     proposed_patch?: string;
     patch_validation_passed?: boolean;
     tool_call_trace?: ToolCallTraceEntry[];
+    node_trace?: string[];
     revision_count?: number;
     revision_history?: RevisionHistoryEntry[];
     diff_source?: string;

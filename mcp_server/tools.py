@@ -4,6 +4,7 @@ import ast
 import asyncio
 import random
 import re
+import textwrap
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -695,11 +696,14 @@ async def rag_query_repo_docs(
     }
 
 
-def _scan_python_ast(code: str) -> list[dict[str, Any]]:
+def _scan_python_ast(code: str, is_partial_diff: bool = False) -> list[dict[str, Any]]:
     findings: list[dict[str, Any]] = []
+    source = textwrap.dedent(code) if is_partial_diff else code
     try:
-        tree = ast.parse(code)
+        tree = ast.parse(source)
     except SyntaxError as exc:
+        if is_partial_diff:
+            return findings
         findings.append(
             {
                 "rule_id": "SYNTAX_ERROR",
@@ -750,7 +754,9 @@ def _scan_python_ast(code: str) -> list[dict[str, Any]]:
     return findings
 
 
-def run_static_code_checks(file_path: str, code: str) -> dict[str, Any]:
+def run_static_code_checks(
+    file_path: str, code: str, is_partial_diff: bool = False
+) -> dict[str, Any]:
     """Run deterministic $0 AST and regex static security/guardrail checks."""
     findings: list[dict[str, Any]] = []
     lines = code.splitlines()
@@ -777,7 +783,7 @@ def run_static_code_checks(file_path: str, code: str) -> dict[str, Any]:
             )
 
     if file_path.endswith(".py"):
-        findings.extend(_scan_python_ast(code))
+        findings.extend(_scan_python_ast(code, is_partial_diff=is_partial_diff))
 
     findings.sort(key=lambda item: int(item["line_number"]))
     return {

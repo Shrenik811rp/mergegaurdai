@@ -210,21 +210,51 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Custom Dark Charcoal Scrollbars */
-::-webkit-scrollbar {
+.dark-select {
+  appearance: none;
+  background-color: #0c0e13;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  color: #f5f7fa;
+  padding-right: 2.25rem;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.dark-select:focus {
+  outline: none;
+  border-color: rgba(245, 247, 250, 0.45);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+  box-shadow:
+    0 0 0 2px #0a0b0e,
+    0 0 0 4px rgba(52, 211, 153, 0.45);
+}
+
+/* Thin Dark Custom Scrollbars */
+::-webkit-scrollbar,
+.scroll-code::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
-::-webkit-scrollbar-track {
-  background: #0a0b0e;
+::-webkit-scrollbar-track,
+.scroll-code::-webkit-scrollbar-track {
+  background: transparent;
 }
 
-::-webkit-scrollbar-thumb {
-  background: #232836;
+::-webkit-scrollbar-thumb,
+.scroll-code::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.14);
   border-radius: 9999px;
 }
 
-::-webkit-scrollbar-thumb:hover {
-  background: #333a4e;
+::-webkit-scrollbar-thumb:hover,
+.scroll-code::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.24);
 }

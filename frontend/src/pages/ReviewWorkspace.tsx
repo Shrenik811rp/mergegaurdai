@@ -19,7 +19,14 @@ import {
 } from "lucide-react";
 import { apiClient } from "../api/client";
 import { CubeLoader } from "../components/CubeLoader";
-import { safeArray, safeLower, safeString } from "../utils/safe";
+import { InlineMarkdown } from "../components/InlineMarkdown";
+import {
+  formatLatency,
+  formatRepoSlug,
+  safeArray,
+  safeLower,
+  safeString,
+} from "../utils/safe";
 import type {
   CapabilityTier,
   RAGQueryResponse,
@@ -576,7 +583,7 @@ export function ReviewWorkspace({
           <div className="flex items-center gap-2.5">
             {isNext && (
               <span className="tabular-nums font-mono text-[13.5px] text-[#34D399]">
-                {(stageElapsedMs / 1000).toFixed(1)}s
+                {formatLatency(stageElapsedMs)}
               </span>
             )}
             {isReadyForReview ? (
@@ -1039,7 +1046,7 @@ export function ReviewWorkspace({
                 </div>
 
                 <div className="rounded-lg border border-white/[0.08] bg-[#0C0E13] p-5 text-[16px] leading-[1.7] text-[#F5F7FA]">
-                  {ragResult.answer}
+                  <InlineMarkdown text={ragResult.answer} />
                 </div>
 
                 <div className="space-y-3">
@@ -1098,7 +1105,10 @@ export function ReviewWorkspace({
                 Agent Findings, Tool Trace & Self-Verified Fix Patch
               </h2>
               <p className="mt-1 text-[14.5px] text-[#9AA4B5]">
-                Model:{" "}
+                <span className="font-mono text-[#B6BFCF]">
+                  {formatRepoSlug(reviewDetail.review.repo_url)}
+                </span>
+                {" · "}Model:{" "}
                 <span className="font-mono text-[#F5F7FA]">
                   {reviewDetail.review.resolved_model_id ||
                     reviewDetail.agent_trace?.resolved_model_id ||
@@ -1173,9 +1183,11 @@ export function ReviewWorkspace({
               <div className="font-semibold text-amber-300">
                 Hallucination Guard Stripped {strippedReasons.length} Item(s)
               </div>
-              <ul className="mt-2 list-disc space-y-1 pl-5 font-mono text-[13.5px] leading-6 text-amber-200/90">
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-[13.5px] leading-6 text-amber-200/90">
                 {strippedReasons.map((reason, idx) => (
-                  <li key={idx}>{safeString(reason)}</li>
+                  <li key={idx}>
+                    <InlineMarkdown text={safeString(reason)} />
+                  </li>
                 ))}
               </ul>
             </div>
@@ -1255,7 +1267,7 @@ export function ReviewWorkspace({
                   )}
                 </button>
               </div>
-              <pre className="overflow-x-auto whitespace-pre-wrap rounded-lg border border-white/[0.08] bg-[#0C0E13] p-5 font-mono text-[14px] leading-[1.7] text-[#34D399]">
+              <pre className="scroll-code overflow-x-auto whitespace-pre-wrap rounded-lg border border-white/[0.08] bg-[#0C0E13] p-5 font-mono text-[14px] leading-[1.7] text-[#34D399]">
                 {proposedPatch}
               </pre>
             </div>
@@ -1307,7 +1319,9 @@ export function ReviewWorkspace({
                       )}
                     </div>
 
-                    <p className="text-[15.5px] leading-[1.65] text-[#F5F7FA]">{message}</p>
+                    <p className="text-[15.5px] leading-[1.65] text-[#F5F7FA]">
+                      <InlineMarkdown text={message} />
+                    </p>
 
                     {suggestedFix && (
                       <div className="rounded-lg border border-white/[0.08] bg-[#0C0E13] p-4">

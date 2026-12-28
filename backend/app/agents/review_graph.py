@@ -418,14 +418,23 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
     async def static_precheck(state: ReviewState) -> dict[str, Any]:
         pr_payload = state.get("pr_payload", {})
         diff_text = str(pr_payload.get("diff_text", ""))
-        file_codes = _extract_changed_files_code(diff_text)
+        valid_entries = _extract_valid_diff_lines(diff_text)
+        by_file: dict[str, list[tuple[int, str]]] = {}
+        for fpath, line_num, line_text in valid_entries:
+            by_file.setdefault(fpath, []).append((line_num, line_text))
 
         static_findings: list[dict[str, Any]] = []
-        for file_path, code in file_codes.items():
-            res = run_static_code_checks(file_path=file_path, code=code)
+        for file_path, entries in by_file.items():
+            fragment = "\n".join(text for _, text in entries)
+            res = run_static_code_checks(
+                file_path=file_path, code=fragment, is_partial_diff=True
+            )
             for finding in res.get("findings", []):
                 enriched = dict(finding)
+                frag_idx = max(0, min(len(entries) - 1, int(finding.get("line_number", 1)) - 1))
+                true_line = entries[frag_idx][0] if entries else int(finding.get("line_number", 1))
                 enriched["file_path"] = file_path
+                enriched["line_number"] = true_line
                 enriched["source"] = "static_precheck"
                 static_findings.append(enriched)
 
@@ -433,7 +442,7 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
         trace.append("static_precheck")
         return {
             "static_findings": static_findings,
-            "files_scanned": len(file_codes),
+            "files_scanned": len(by_file),
             "node_trace": trace,
         }
 
@@ -663,12 +672,43 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
 
             verified_llm.append(finding)
 
-        merged = [
-            _normalize_finding(item)
-            for item in [*state.get("static_findings", []), *verified_llm][
-                : settings.agent_max_findings
-            ]
-        ]
+        verified_static: list[dict[str, Any]] = []
+        for finding in state.get("static_findings", []):
+            cited_file = str(finding.get("file_path", ""))
+            try:
+                cited_line = int(finding.get("line_number", 0))
+            except (TypeError, ValueError):
+                cited_line = 0
+            if settings.agent_strict_line_verification and diff_text.strip():
+                line_check = verify_diff_line_numbers(
+                    diff_text=diff_text,
+                    cited_file=cited_file,
+                    cited_line=cited_line,
+                )
+                if not line_check["valid"]:
+                    hallucination_flags += 1
+                    reasons.append(
+                        f"Invalid diff line {cited_file}:{cited_line} ({line_check['reason']})"
+                    )
+                    continue
+            verified_static.append(finding)
+
+        deduped: list[dict[str, Any]] = []
+        seen_keys: set[tuple[str, int, str]] = set()
+        for item in [*verified_static, *verified_llm]:
+            norm = _normalize_finding(item)
+            dedupe_key = (
+                str(norm.get("file_path", "")),
+                int(norm.get("line_number", 0)),
+                str(norm.get("rule_id") or norm.get("category") or ""),
+            )
+            if dedupe_key in seen_keys:
+                continue
+            seen_keys.add(dedupe_key)
+            deduped.append(norm)
+            if len(deduped) >= settings.agent_max_findings:
+                break
+        merged = deduped
         normalized_tool_trace = [
             _normalize_tool_trace_entry(e)
             for e in state.get("tool_call_trace", [])
@@ -895,10 +935,16 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
                 review.status = "paused_for_human"
 
         traces_coll = get_agent_traces_collection(settings)
+        current_node_trace = list(state.get("node_trace", []))
+        if "hitl_approval_gate" not in current_node_trace:
+            current_node_trace.append("hitl_approval_gate")
         await traces_coll.update_one(
             {"review_id": state["review_id"]},
             {
                 "$set": {
+                    "resolved_model_id": state.get("resolved_model_id"),
+                    "tool_call_trace": state.get("tool_call_trace", []),
+                    "node_trace": current_node_trace,
                     "revision_count": int(state.get("revision_count", 0)),
                     "revision_history": state.get("revision_history", []),
                     "diff_source": state.get("diff_source", "github_api"),

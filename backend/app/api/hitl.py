@@ -3,6 +3,7 @@
 import csv
 import io
 import uuid
+from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
@@ -146,6 +147,22 @@ async def get_hitl_item_detail(item_id: str) -> dict[str, Any]:
         trace_doc["_id"] = str(trace_doc["_id"])
 
     trace = trace_doc or {}
+    tool_call_trace = list(trace.get("tool_call_trace") or [])
+    node_trace = list(trace.get("node_trace") or [])
+    if not tool_call_trace and not node_trace:
+        try:
+            async with get_compiled_review_graph() as graph:
+                snap = await graph.aget_state({"configurable": {"thread_id": hitl.thread_id}})
+                vals = (
+                    snap.values
+                    if hasattr(snap, "values") and isinstance(snap.values, dict)
+                    else {}
+                )
+                tool_call_trace = list(vals.get("tool_call_trace") or [])
+                node_trace = list(vals.get("node_trace") or [])
+        except Exception:
+            pass
+
     return {
         "hitl_item": {
             "hitl_item_id": str(hitl.id),
@@ -170,7 +187,9 @@ async def get_hitl_item_detail(item_id: str) -> dict[str, Any]:
         "hallucination_reasons": trace.get("hallucination_reasons", []),
         "proposed_patch": trace.get("proposed_patch", ""),
         "patch_validation_passed": trace.get("patch_validation_passed", True),
-        "tool_call_trace": trace.get("tool_call_trace", []),
+        "tool_call_trace": tool_call_trace,
+        "node_trace": node_trace,
+        "trace_count": len(tool_call_trace) + len(node_trace),
         "revision_count": trace.get("revision_count", 0),
         "revision_history": trace.get("revision_history", []),
         "diff_source": trace.get("diff_source", "github_api"),
@@ -179,6 +198,53 @@ async def get_hitl_item_detail(item_id: str) -> dict[str, Any]:
         "pr_diff": diff_doc,
         "agent_trace": trace_doc,
     }
+
+
+@router.delete("/{item_id}")
+async def dismiss_hitl_item(item_id: str) -> dict[str, Any]:
+    """Dismiss a pending or rejected HITL item while preserving immutable audit_logs."""
+    try:
+        item_uuid = uuid.UUID(item_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="HITL item not found") from exc
+
+    factory = get_session_factory()
+    async with factory() as session, session.begin():
+        hitl = await session.get(HitlQueueItem, item_uuid)
+        if hitl is None:
+            raise HTTPException(status_code=404, detail="HITL item not found")
+        if hitl.status == "approved":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Approved HITL items cannot be dismissed",
+            )
+        review_uuid = hitl.review_id
+        review_id_str = str(review_uuid)
+        thread_id = hitl.thread_id
+        prev_status = hitl.status
+        review = await session.get(Review, review_uuid)
+        repo_url = review.repo_url if review else ""
+        pr_number = review.pr_number if review else 0
+
+        await session.delete(hitl)
+        if review is not None:
+            await session.delete(review)
+
+    await get_pr_diffs_collection().delete_many({"review_id": review_id_str})
+    await get_agent_traces_collection().delete_many({"review_id": review_id_str})
+    await get_audit_logs_collection().insert_one(
+        {
+            "action": "ITEM_DISMISSED",
+            "hitl_item_id": item_id,
+            "review_id": review_id_str,
+            "thread_id": thread_id,
+            "repo_url": repo_url,
+            "pr_number": pr_number,
+            "previous_status": prev_status,
+            "created_at": datetime.now(UTC),
+        }
+    )
+    return {"dismissed": True, "hitl_item_id": item_id, "review_id": review_id_str}
 
 
 @router.post("/{item_id}/decision")

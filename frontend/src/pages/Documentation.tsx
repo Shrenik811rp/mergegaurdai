@@ -111,9 +111,9 @@ export function Documentation({ onReplayTour, onTryInWorkspace }: DocumentationP
               <div className="space-y-3">
                 <h3 className="text-[17px] font-medium text-[#F5F7FA]">{card.title}</h3>
                 <p className="text-[15px] leading-relaxed text-[#B6BFCF]">{card.note}</p>
-                <div className="break-all rounded-lg border border-white/[0.08] bg-[#0C0E13] p-3.5 font-mono text-[14px] leading-6 text-[#F5F7FA]">
+                <pre className="scroll-code overflow-x-auto whitespace-pre rounded-lg border border-white/[0.08] bg-[#0C0E13] p-3.5 font-mono text-[13.5px] leading-6 text-[#F5F7FA]">
                   {card.repoUrl}
-                </div>
+                </pre>
               </div>
               <div className="flex items-center gap-2.5">
                 <button

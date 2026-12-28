@@ -11,7 +11,15 @@ import {
 } from "recharts";
 import { apiClient } from "../api/client";
 import { CubeLoader } from "../components/CubeLoader";
-import { safeLower, safeString } from "../utils/safe";
+import {
+  formatCost,
+  formatDurationExact,
+  formatLatency,
+  formatShortDate,
+  padDailySeries,
+  safeLower,
+  safeString,
+} from "../utils/safe";
 import type {
   AnalyticsAIResponse,
   AnalyticsBIResponse,
@@ -22,12 +30,18 @@ type DashboardTab = "bi" | "ai" | "infra";
 
 function KpiCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="surface-panel p-6 sm:p-7 transition duration-150 hover:border-white/[0.14]">
+    <div className="surface-panel flex min-h-[124px] flex-col justify-between p-6 transition duration-150 hover:border-white/[0.14]">
       <div className="text-[14px] font-medium text-[#9AA4B5]">{label}</div>
-      <div className="tabular-nums mt-2.5 text-[32px] font-semibold leading-none tracking-tight text-[#F5F7FA]">
+      <div className="tabular-nums mt-2 text-[32px] font-semibold leading-none tracking-tight text-[#F5F7FA]">
         {value}
       </div>
-      {sub && <div className="tabular-nums mt-2.5 font-mono text-[13.5px] text-[#B6BFCF]">{sub}</div>}
+      {sub ? (
+        <div className="tabular-nums mt-2.5 font-mono text-[13px] text-[#B6BFCF]">{sub}</div>
+      ) : (
+        <div className="mt-2.5 text-[13px] text-transparent" aria-hidden="true">
+          —
+        </div>
+      )}
     </div>
   );
 }
@@ -67,14 +81,19 @@ export function Dashboards() {
     void loadAll();
   }, [loadAll]);
 
+  const paddedDaily = bi
+    ? padDailySeries(bi.daily_volume ?? [], 10, (date) => ({ date, count: 0 }))
+    : [];
+  const pendingCount = bi ? Number(bi.status_breakdown?.paused_for_human ?? 0) : 0;
+
   return (
     <div className="space-y-8">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08]">
         <div data-tour="dashboards-tabs" className="flex flex-wrap gap-6">
           <button
             type="button"
             onClick={() => setTab("bi")}
-            className={`border-b-2 px-1 pb-2.5 text-[15px] font-medium transition duration-150 ${
+            className={`-mb-px border-b-2 px-1 pb-3 text-[15px] font-medium transition duration-150 ${
               tab === "bi"
                 ? "border-[#34D399] text-[#F5F7FA]"
                 : "border-transparent text-[#9AA4B5] hover:text-[#F5F7FA]"
@@ -85,7 +104,7 @@ export function Dashboards() {
           <button
             type="button"
             onClick={() => setTab("ai")}
-            className={`border-b-2 px-1 pb-2.5 text-[15px] font-medium transition duration-150 ${
+            className={`-mb-px border-b-2 px-1 pb-3 text-[15px] font-medium transition duration-150 ${
               tab === "ai"
                 ? "border-[#34D399] text-[#F5F7FA]"
                 : "border-transparent text-[#9AA4B5] hover:text-[#F5F7FA]"
@@ -96,7 +115,7 @@ export function Dashboards() {
           <button
             type="button"
             onClick={() => setTab("infra")}
-            className={`border-b-2 px-1 pb-2.5 text-[15px] font-medium transition duration-150 ${
+            className={`-mb-px border-b-2 px-1 pb-3 text-[15px] font-medium transition duration-150 ${
               tab === "infra"
                 ? "border-[#34D399] text-[#F5F7FA]"
                 : "border-transparent text-[#9AA4B5] hover:text-[#F5F7FA]"
@@ -110,7 +129,7 @@ export function Dashboards() {
           type="button"
           onClick={loadAll}
           disabled={loading}
-          className="btn-secondary min-h-[38px] px-3.5 py-2 text-[14px]"
+          className="btn-secondary mb-2 h-10 min-h-[40px] px-3.5 py-2 text-[14px]"
         >
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-[#34D399]" : ""}`} />
           Refresh
@@ -125,7 +144,7 @@ export function Dashboards() {
         <>
           {tab === "bi" && bi && (
             <div className="space-y-8">
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
                 <KpiCard
                   label="Total PR Reviews"
                   value={String(bi.total_reviews)}
@@ -135,9 +154,13 @@ export function Dashboards() {
                 <KpiCard
                   label="HITL Approval Rate"
                   value={`${(bi.hitl_approval_rate * 100).toFixed(1)}%`}
-                  sub={`${bi.hitl_approved} approved / ${bi.hitl_rejected} rejected`}
+                  sub={`${bi.hitl_approved} approved · ${bi.hitl_rejected} rejected · ${pendingCount} pending`}
                 />
-                <KpiCard label="Avg Turnaround" value={`${bi.avg_latency_ms} ms`} />
+                <KpiCard
+                  label="Avg Turnaround"
+                  value={formatLatency(bi.avg_latency_ms)}
+                  sub={`${formatDurationExact(bi.avg_latency_ms)} exact`}
+                />
               </div>
 
               <div className="surface-panel p-7">
@@ -146,12 +169,39 @@ export function Dashboards() {
                 </h3>
                 <div className="w-full">
                   <ResponsiveContainer width="100%" height={340}>
-                    <BarChart data={bi.daily_volume}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255, 255, 255, 0.06)" />
-                      <XAxis dataKey="date" stroke="#9AA4B5" fontSize={13} />
-                      <YAxis stroke="#9AA4B5" fontSize={13} allowDecimals={false} />
-                      <Tooltip contentStyle={TOOLTIP_STYLE} />
-                      <Bar dataKey="count" name="Reviews" fill="#34D399" radius={[4, 4, 0, 0]} />
+                    <BarChart data={paddedDaily}>
+                      <CartesianGrid
+                        stroke="rgba(255,255,255,0.06)"
+                        strokeDasharray="3 3"
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="date"
+                        tickFormatter={formatShortDate}
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fill: "#8B95A7", fontSize: 12.5 }}
+                        dy={8}
+                      />
+                      <YAxis
+                        allowDecimals={false}
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fill: "#8B95A7", fontSize: 12.5 }}
+                        width={36}
+                      />
+                      <Tooltip
+                        cursor={{ fill: "rgba(255,255,255,0.03)" }}
+                        contentStyle={TOOLTIP_STYLE}
+                      />
+                      <Bar
+                        dataKey="count"
+                        name="Reviews"
+                        fill="#34D399"
+                        fillOpacity={0.9}
+                        maxBarSize={44}
+                        radius={[6, 6, 0, 0]}
+                      />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -161,7 +211,7 @@ export function Dashboards() {
 
           {tab === "ai" && ai && (
             <div className="space-y-8">
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
                 <KpiCard label="Eval Runs" value={String(ai.eval_summary.total_runs)} />
                 <KpiCard
                   label="Avg Faithfulness"
@@ -185,21 +235,43 @@ export function Dashboards() {
                 <div className="w-full">
                   <ResponsiveContainer width="100%" height={340}>
                     <BarChart data={ai.per_model_breakdown}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255, 255, 255, 0.06)" />
-                      <XAxis dataKey="resolved_model_id" stroke="#9AA4B5" fontSize={13} />
-                      <YAxis stroke="#9AA4B5" fontSize={13} />
-                      <Tooltip contentStyle={TOOLTIP_STYLE} />
+                      <CartesianGrid
+                        stroke="rgba(255,255,255,0.06)"
+                        strokeDasharray="3 3"
+                        vertical={false}
+                      />
+                      <XAxis
+                        dataKey="resolved_model_id"
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fill: "#8B95A7", fontSize: 12.5 }}
+                        dy={8}
+                      />
+                      <YAxis
+                        axisLine={false}
+                        tickLine={false}
+                        tick={{ fill: "#8B95A7", fontSize: 12.5 }}
+                        width={44}
+                      />
+                      <Tooltip
+                        cursor={{ fill: "rgba(255,255,255,0.03)" }}
+                        contentStyle={TOOLTIP_STYLE}
+                      />
                       <Bar
                         dataKey="avg_latency_ms"
                         name="Avg Latency (ms)"
                         fill="#34D399"
-                        radius={[4, 4, 0, 0]}
+                        fillOpacity={0.9}
+                        maxBarSize={44}
+                        radius={[6, 6, 0, 0]}
                       />
                       <Bar
                         dataKey="total_hallucination_flags"
                         name="Hallucination Flags"
                         fill="#FB7185"
-                        radius={[4, 4, 0, 0]}
+                        fillOpacity={0.9}
+                        maxBarSize={44}
+                        radius={[6, 6, 0, 0]}
                       />
                     </BarChart>
                   </ResponsiveContainer>
@@ -210,7 +282,7 @@ export function Dashboards() {
 
           {tab === "infra" && infra && (
             <div className="space-y-8">
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
                 <KpiCard
                   label="Redis Cache Hit Ratio"
                   value={`${(infra.cache.hit_ratio * 100).toFixed(1)}%`}
@@ -218,12 +290,12 @@ export function Dashboards() {
                 />
                 <KpiCard
                   label="P50 / P95 Latency"
-                  value={`${infra.latency.p50_ms} / ${infra.latency.p95_ms} ms`}
+                  value={`${formatLatency(infra.latency.p50_ms)} / ${formatLatency(infra.latency.p95_ms)}`}
                   sub={`${infra.latency.sample_count} samples`}
                 />
                 <KpiCard
                   label="Estimated LLM Spend"
-                  value={`$${infra.total_estimated_cost_usd.toFixed(4)}`}
+                  value={formatCost(infra.total_estimated_cost_usd)}
                 />
                 <KpiCard
                   label="Active Tiers Cached"

@@ -135,14 +135,14 @@ export function App() {
 
   const sidebarContent = (
     <div className="flex h-full flex-col">
-      <div className="flex h-[72px] items-center justify-between border-b border-white/[0.07] px-5">
+      <div className="flex h-[68px] shrink-0 items-center justify-between border-b border-white/[0.07] px-5">
         <div className="flex items-center gap-3">
           <BrandMark />
           <div className="flex items-center gap-2">
             <span className="text-[16.5px] font-semibold tracking-tight text-[#F5F7FA]">
               MergeGuard
             </span>
-            <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 font-mono text-[12px] text-[#9AA4B5]">
+            <span className="tabular-nums rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 font-mono text-[12px] text-[#9AA4B5]">
               v0.1
             </span>
           </div>
@@ -172,14 +172,14 @@ export function App() {
                 setPage(item.id);
                 setMobileOpen(false);
               }}
-              className={`group relative flex w-full items-center justify-between rounded-lg px-3.5 py-3 text-[15.5px] font-medium transition-colors duration-150 ${
+              className={`group relative flex w-full items-center justify-between rounded-lg border px-3.5 py-3 text-[15.5px] font-medium transition-colors duration-150 ${
                 active
-                  ? "bg-white/[0.05] text-[#F5F7FA]"
-                  : "text-[#9AA4B5] hover:bg-white/[0.03] hover:text-[#F5F7FA]"
+                  ? "border-white/[0.08] bg-white/[0.05] text-[#F5F7FA]"
+                  : "border-transparent text-[#9AA4B5] hover:bg-white/[0.03] hover:text-[#F5F7FA]"
               }`}
             >
               {active && (
-                <span className="absolute bottom-2.5 left-0 top-2.5 w-[2px] rounded-full bg-[#34D399]" />
+                <span className="absolute bottom-2 left-0 top-2 w-[2.5px] rounded-r bg-[#34D399]" />
               )}
               <span className="flex items-center gap-3">
                 <Icon
@@ -189,7 +189,7 @@ export function App() {
                 />
                 {item.label}
               </span>
-              <kbd className="rounded border border-white/[0.08] bg-[#0A0B0E] px-1.5 py-0.5 font-mono text-[11px] text-[#8B95A7]">
+              <kbd className="tabular-nums rounded border border-white/[0.08] bg-[#0A0B0E] px-1.5 py-0.5 font-mono text-[11px] text-[#8B95A7]">
                 {item.shortcut}
               </kbd>
             </button>
@@ -201,7 +201,7 @@ export function App() {
 
   return (
     <ErrorBoundary scopeLabel="MergeGuard Application">
-      <div className="obsidian-canvas flex min-h-screen text-[16px] leading-[1.6] text-[#F5F7FA]">
+      <div className="obsidian-canvas flex min-h-screen w-full text-[16px] leading-[1.6] text-[#F5F7FA] lg:h-screen lg:overflow-hidden">
         <FullPagePreloader visible={booting} />
         <ProductTour
           open={tourOpen}
@@ -212,14 +212,14 @@ export function App() {
         />
 
         {/* Desktop Left Rail */}
-        <aside className="hidden w-[264px] shrink-0 border-r border-white/[0.07] bg-[#0D0F14] lg:block">
+        <aside className="hidden h-full w-[260px] shrink-0 flex-col overflow-y-auto border-r border-white/[0.07] bg-[#0D0F14] lg:flex">
           {sidebarContent}
         </aside>
 
         {/* Mobile Drawer */}
         {mobileOpen && (
           <div className="fixed inset-0 z-40 flex lg:hidden">
-            <div className="w-[264px] border-r border-white/[0.08] bg-[#0D0F14]">
+            <div className="w-[260px] border-r border-white/[0.08] bg-[#0D0F14]">
               {sidebarContent}
             </div>
             <div
@@ -230,8 +230,8 @@ export function App() {
         )}
 
         {/* Main Content */}
-        <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between gap-4 border-b border-white/[0.07] bg-[#0A0B0E]/95 px-6 sm:px-8 lg:px-12">
+        <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+          <header className="relative z-20 flex h-[68px] shrink-0 items-center justify-between gap-4 border-b border-white/[0.07] bg-[#0A0B0E] px-6 lg:px-10">
             <div className="flex items-center gap-3.5">
               <button
                 type="button"
@@ -241,18 +241,18 @@ export function App() {
                 <Menu className="h-5 w-5" />
               </button>
               <div>
-                <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-[#F5F7FA] sm:text-[24px]">
+                <h1 className="text-[21px] font-semibold tracking-[-0.02em] text-[#F5F7FA] sm:text-[23px]">
                   {currentNav.label}
                 </h1>
-                <p className="hidden text-[14px] text-[#9AA4B5] sm:block">{currentNav.subtitle}</p>
+                <p className="hidden text-[13.5px] text-[#9AA4B5] sm:block">{currentNav.subtitle}</p>
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex shrink-0 items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setTourOpen(true)}
-                className="btn-secondary min-h-[38px] px-3.5 py-2 text-[14px]"
+                className="btn-secondary h-10 min-h-[40px] whitespace-nowrap px-3.5 py-2 text-[14px]"
               >
                 <Compass className="h-4 w-4 text-[#34D399]" />
                 <span className="hidden sm:inline">Guided Tour</span>
@@ -263,7 +263,8 @@ export function App() {
             </div>
           </header>
 
-          <main className="mx-auto w-full max-w-[1440px] flex-1 px-6 py-8 sm:px-10 sm:py-10 lg:px-12 lg:py-10">
+          <main className="flex-1 overflow-x-hidden overflow-y-auto">
+            <div className="mx-auto w-full max-w-[1440px] px-6 py-8 sm:px-10 lg:px-12 lg:py-9">
             <ErrorBoundary key={page} scopeLabel={currentNav.label}>
               {page === "workspace" && (
                 <ReviewWorkspace
@@ -289,6 +290,7 @@ export function App() {
                 />
               )}
             </ErrorBoundary>
+            </div>
           </main>
         </div>
       </div>

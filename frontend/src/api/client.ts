@@ -139,6 +139,13 @@ export const apiClient = {
     });
   },
 
+  dismissHitlItem(itemId: string): Promise<{ dismissed: boolean; hitl_item_id: string }> {
+    return requestJson<{ dismissed: boolean; hitl_item_id: string }>(
+      `${API_BASE}/hitl/${itemId}`,
+      { method: "DELETE" }
+    );
+  },
+
   listRecentWebhooks(): Promise<WebhookRecentResponse> {
     return requestJson<WebhookRecentResponse>(`${API_BASE}/webhooks/recent`);
   },

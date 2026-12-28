@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, RefreshCw, Check } from "lucide-react";
 import { apiClient } from "../api/client";
+import { formatModelLabel } from "../utils/safe";
 import type { CapabilityTier, DiscoveredModel, TierResolution } from "../types/api";
 
 interface DynamicModelSelectorProps {
@@ -87,21 +88,28 @@ export function DynamicModelSelector({
   const activeMeta = TIER_META.find((t) => t.tier === selectedTier) ?? TIER_META[0];
   const activePrimary = tiers[selectedTier]?.primary ?? null;
   const activeStatus = getStatusDot(activePrimary);
+  const activeModel = formatModelLabel(activePrimary?.canonical_id, activePrimary?.provider);
 
   return (
     <div className="relative flex shrink-0 items-center gap-2.5" ref={popoverRef}>
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        className="flex min-h-[38px] items-center gap-2.5 rounded-lg border border-white/[0.12] bg-[#12151C] px-3.5 py-2 text-[14px] transition duration-150 hover:border-white/[0.22] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/25"
+        title={activeModel.full}
+        className="flex h-10 items-center gap-2.5 whitespace-nowrap rounded-lg border border-white/[0.12] bg-[#12151C] px-3.5 text-[14px] transition duration-150 hover:border-white/[0.22]"
       >
-        <span className={`h-2 w-2 rounded-full ${activeStatus.dot}`} />
+        <span className={`h-2 w-2 shrink-0 rounded-full ${activeStatus.dot}`} />
         <span className="font-semibold text-[#F5F7FA]">{activeMeta.short}</span>
         <span className="text-[#8B95A7]">/</span>
-        <span className="max-w-[260px] truncate font-mono text-[13.5px] text-[#B6BFCF]">
-          {activePrimary ? activePrimary.canonical_id : "offline-fallback"}
+        <span className="max-w-[260px] truncate font-mono text-[13.5px] text-[#B6BFCF] xl:max-w-[320px]">
+          {activeModel.display}
         </span>
-        <ChevronDown className="h-4 w-4 text-[#8B95A7]" />
+        {activeModel.tag && (
+          <span className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[11px] text-[#9AA4B5]">
+            {activeModel.tag}
+          </span>
+        )}
+        <ChevronDown className="h-4 w-4 shrink-0 text-[#8B95A7]" />
       </button>
 
       <button
@@ -109,7 +117,7 @@ export function DynamicModelSelector({
         onClick={handleRefresh}
         disabled={refreshing}
         title={`Refresh live models (Updated ${updatedLabel})`}
-        className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/[0.12] bg-[#12151C] text-[#B6BFCF] transition duration-150 hover:border-white/[0.22] hover:text-[#F5F7FA] disabled:opacity-50"
+        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-white/[0.12] bg-[#12151C] text-[#B6BFCF] transition duration-150 hover:border-white/[0.22] hover:text-[#F5F7FA] disabled:opacity-50"
       >
         <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin text-[#34D399]" : ""}`} />
       </button>
