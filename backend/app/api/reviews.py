@@ -72,6 +72,52 @@ def _count_diff_lines(diff_text: str) -> tuple[int, int]:
     return added, removed
 
 
+_NODE_ACTIVE_MESSAGES: dict[str, str] = {
+    "fetch_pr_and_docs": "Fetching PR/commit metadata and unified diff from GitHub API...",
+    "index_and_retrieve_rag": (
+        "Querying hybrid pgvector + BM25 index for matching security & API docs..."
+    ),
+    "static_precheck": (
+        "Running deterministic Python AST & regex security scans on changed files..."
+    ),
+    "llm_code_and_docs_review": (
+        "Analyzing diff with live LLM + LangChain tools (up to 3 tool rounds)..."
+    ),
+    "hallucination_and_eval_guard": (
+        "Cross-checking every LLM file path, diff line number, and doc citation..."
+    ),
+    "generate_fix_patch": "Synthesizing unified code-fix patch for verified findings...",
+    "validate_fix_patch": (
+        "Running Python AST syntax & security validation on generated patch (Reflexion)..."
+    ),
+    "hitl_approval_gate": (
+        "Checkpointing workflow to Postgres and pausing for human verification..."
+    ),
+}
+
+
+def _next_node_after(node_name: str, node_data: dict[str, Any]) -> str | None:
+    if node_name == "fetch_pr_and_docs":
+        return "index_and_retrieve_rag"
+    if node_name == "index_and_retrieve_rag":
+        return "static_precheck"
+    if node_name == "static_precheck":
+        return "llm_code_and_docs_review"
+    if node_name == "llm_code_and_docs_review":
+        return "hallucination_and_eval_guard"
+    if node_name == "hallucination_and_eval_guard":
+        return "generate_fix_patch"
+    if node_name == "generate_fix_patch":
+        return "validate_fix_patch"
+    if node_name == "validate_fix_patch":
+        passed = bool(node_data.get("patch_validation_passed", True))
+        retries = int(node_data.get("patch_retry_count") or 0)
+        if not passed and retries < 2:
+            return "generate_fix_patch"
+        return "hitl_approval_gate"
+    return None
+
+
 def _build_node_sse_payload(
     review_id: str, node_name: str, node_data: dict[str, Any]
 ) -> dict[str, Any]:
@@ -82,78 +128,147 @@ def _build_node_sse_payload(
     if node_name == "fetch_pr_and_docs":
         pr_payload = node_data.get("pr_payload") or {}
         files = pr_payload.get("files") or []
+        file_names = [str(f.get("filename", "")) for f in files if f.get("filename")][:10]
         diff_text = str(pr_payload.get("diff_text", ""))
         added, removed = _count_diff_lines(diff_text)
         diff_source = str(node_data.get("diff_source") or pr_payload.get("source") or "github_api")
         fallback_reason = node_data.get("fallback_reason") or pr_payload.get("fallback_reason")
+        pr_title = str(pr_payload.get("title", ""))
         details = {
+            "diff_source": diff_source,
+            "fallback_reason": fallback_reason,
+            "pr_title": pr_title,
+            "files_changed": file_names,
             "files_count": len(files),
             "lines_added": added,
             "lines_removed": removed,
-            "diff_source": diff_source,
-            "fallback_reason": fallback_reason,
         }
-        summary = f"Fetched {len(files)} file(s) (+{added}/-{removed}) via {diff_source}"
+        if diff_source == "local_watcher":
+            src_label = "Local Watcher Diff"
+        elif diff_source == "sample_fallback" and fallback_reason:
+            src_label = f"Demo Fallback Diff ({fallback_reason})"
+        elif diff_source == "sample_fallback":
+            src_label = "Demo Fallback Diff"
+        else:
+            src_label = "Live GitHub Diff"
+        first_files = ", ".join(file_names[:2]) + ("..." if len(file_names) > 2 else "")
+        file_part = f" ({first_files})" if first_files else ""
+        summary = (
+            f"Fetched {src_label}: {len(files)} file(s){file_part}, +{added} / -{removed} lines"
+        )
     elif node_name == "index_and_retrieve_rag":
-        rag_count = len(node_data.get("rag_citations") or [])
-        details = {"rag_chunks_count": rag_count}
-        summary = f"Retrieved {rag_count} doc chunk(s) via hybrid pgvector + BM25 RRF"
+        chunks = node_data.get("rag_citations") or []
+        citations = [str(c.get("citation_id", "")) for c in chunks if c.get("citation_id")][:8]
+        details = {
+            "query": str(node_data.get("rag_query") or ""),
+            "chunks_count": len(chunks),
+            "citations": citations,
+        }
+        summary = f"Retrieved {len(chunks)} doc chunk(s) via hybrid pgvector + BM25 RRF"
     elif node_name == "static_precheck":
-        static_count = len(node_data.get("static_findings") or [])
-        details = {"static_findings_count": static_count}
-        summary = f"AST & regex security scan flagged {static_count} issue(s)"
+        static_findings = node_data.get("static_findings") or []
+        files_scanned = int(node_data.get("files_scanned") or 0)
+        rules = [
+            "hardcoded_secrets",
+            "eval_exec",
+            "shell_true",
+            "bare_except",
+            "sql_interpolation",
+        ]
+        preview = [
+            f"{f.get('file_path', '')}:{f.get('line_number', 0)} [{f.get('rule_id', '')}]"
+            for f in static_findings[:5]
+            if isinstance(f, dict)
+        ]
+        details = {
+            "files_scanned": files_scanned,
+            "rules_checked": rules,
+            "findings_count": len(static_findings),
+            "findings_preview": preview,
+        }
+        summary = (
+            f"Scanned {files_scanned} file(s) across {len(rules)} AST/regex rules: "
+            f"{len(static_findings)} issue(s)"
+        )
     elif node_name == "llm_code_and_docs_review":
+        raw_tools = node_data.get("tool_call_trace") or []
         tool_calls = [
-            tc.get("tool_name")
-            for tc in (node_data.get("tool_call_trace") or [])
+            {
+                "tool_name": str(tc.get("tool_name", "")),
+                "result_summary": str(tc.get("result_summary", ""))[:160],
+                "latency_ms": float(tc.get("latency_ms", 0.0)),
+            }
+            for tc in raw_tools
             if isinstance(tc, dict)
         ]
         raw_count = len(node_data.get("raw_llm_findings") or []) + len(
             node_data.get("docs_drift_findings") or []
         )
         model_id = str(node_data.get("resolved_model_id") or "")
+        telemetry = node_data.get("telemetry") or {}
         details = {
-            "tool_calls": tool_calls,
-            "raw_findings_count": raw_count,
             "resolved_model_id": model_id,
+            "latency_ms": float(telemetry.get("latency_ms", 0.0)),
+            "estimated_cost_usd": float(telemetry.get("estimated_cost_usd", 0.0)),
+            "raw_findings_count": raw_count,
+            "tool_calls": tool_calls,
         }
         summary = (
             f"Model {model_id or 'router'} ran {len(tool_calls)} tool call(s), "
             f"drafted {raw_count} finding(s)"
         )
     elif node_name == "hallucination_and_eval_guard":
-        verified_count = len(node_data.get("verified_findings") or [])
+        verified = node_data.get("verified_findings") or []
+        verified_count = len(verified)
         stripped_count = int(node_data.get("hallucination_flags") or 0)
-        reasons = list(node_data.get("hallucination_reasons") or [])
+        reasons = [str(r) for r in (node_data.get("hallucination_reasons") or [])]
+        verified_preview = [
+            f"{f.get('file_path', '')}:{f.get('line_number', 0)} ({f.get('severity', 'medium')})"
+            for f in verified[:5]
+            if isinstance(f, dict)
+        ]
         details = {
             "verified_count": verified_count,
             "stripped_count": stripped_count,
             "stripped_reasons": reasons,
+            "verified_preview": verified_preview,
         }
         summary = (
             f"Verified {verified_count} finding(s); stripped {stripped_count} hallucinated item(s)"
         )
     elif node_name == "generate_fix_patch":
         rev = int(node_data.get("revision_count") or 0)
-        details = {"patch_attempt": rev + 1}
-        summary = f"Synthesized auto-fix patch (attempt #{rev + 1})"
+        patch_text = str(node_data.get("proposed_patch") or "")
+        patch_lines = len(patch_text.splitlines()) if patch_text else 0
+        details = {
+            "attempt": rev + 1,
+            "patch_lines_count": patch_lines,
+            "targeted_findings_count": len(node_data.get("verified_findings") or []),
+        }
+        summary = f"Synthesized {patch_lines}-line fix patch (attempt #{rev + 1})"
     elif node_name == "validate_fix_patch":
         passed = bool(node_data.get("patch_validation_passed", True))
-        errors = list(node_data.get("patch_validation_errors") or [])
+        errors = [str(e) for e in (node_data.get("patch_validation_errors") or [])]
         retries = int(node_data.get("patch_retry_count") or 0)
+        will_retry = not passed and retries < 2
         details = {
-            "patch_passed": passed,
-            "patch_errors": errors,
-            "patch_retry_count": retries,
+            "attempt": retries + (1 if passed else 0),
+            "passed": passed,
+            "will_retry": will_retry,
+            "errors": errors,
         }
         summary = (
-            "Patch passed AST & security validation"
+            "Patch passed Python AST syntax & security validation"
             if passed
             else f"Patch failed validation ({len(errors)} error(s)); Reflexion retry #{retries}"
         )
     elif node_name == "hitl_approval_gate":
         rev = int(node_data.get("revision_count") or 0)
-        details = {"revision_count": rev}
+        details = {
+            "hitl_item_id": str(node_data.get("hitl_item_id") or ""),
+            "thread_id": str(node_data.get("thread_id") or ""),
+            "revision_count": rev,
+        }
         summary = "Paused at HITL approval gate awaiting human review"
 
     return {
@@ -204,6 +319,16 @@ async def _execute_review_task(
         }
 
     try:
+        await queue.put(
+            {
+                "event": "node_started",
+                "data": {
+                    "review_id": review_id,
+                    "node": "fetch_pr_and_docs",
+                    "active_message": _NODE_ACTIVE_MESSAGES["fetch_pr_and_docs"],
+                },
+            }
+        )
         async with get_compiled_review_graph(llm_router=llm_router) as graph:
             async for chunk in graph.astream(
                 initial_state,
@@ -232,6 +357,18 @@ async def _execute_review_task(
                             "data": _build_node_sse_payload(review_id, node_name, data_dict),
                         }
                     )
+                    next_node = _next_node_after(node_name, data_dict)
+                    if next_node and next_node in _NODE_ACTIVE_MESSAGES:
+                        await queue.put(
+                            {
+                                "event": "node_started",
+                                "data": {
+                                    "review_id": review_id,
+                                    "node": next_node,
+                                    "active_message": _NODE_ACTIVE_MESSAGES[next_node],
+                                },
+                            }
+                        )
     except Exception as exc:
         logger.error("review_stream_execution_failed", review_id=review_id, error=str(exc))
         factory = get_session_factory()

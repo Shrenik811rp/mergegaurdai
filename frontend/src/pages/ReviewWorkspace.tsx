@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ChangeEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react";
 import {
   Play,
   Sparkles,
@@ -17,6 +17,7 @@ import {
   Plus,
   Upload,
   RotateCcw,
+  Terminal,
 } from "lucide-react";
 import { apiClient } from "../api/client";
 import { CubeLoader } from "../components/CubeLoader";
@@ -33,6 +34,12 @@ interface ReviewWorkspaceProps {
   prefill?: { repoUrl: string; prNumber: string } | null;
   onClearPrefill?: () => void;
   onNavigateToHitl: () => void;
+}
+
+interface StreamLogEntry {
+  ts: string;
+  tag: string;
+  message: string;
 }
 
 const WORKFLOW_STEPS = [
@@ -121,7 +128,14 @@ export function ReviewWorkspace({
   const [running, setRunning] = useState(false);
   const [reviewId, setReviewId] = useState<string | null>(null);
   const [completedNodes, setCompletedNodes] = useState<string[]>([]);
+  const [activeNode, setActiveNode] = useState<string | null>(null);
+  const [activeMessage, setActiveMessage] = useState<string>("");
+  const [stageElapsedMs, setStageElapsedMs] = useState<number>(0);
   const [nodeSummaries, setNodeSummaries] = useState<Record<string, string>>({});
+  const [nodeDetails, setNodeDetails] = useState<Record<string, Record<string, unknown>>>({});
+  const [expandedStages, setExpandedStages] = useState<Record<string, boolean>>({});
+  const [streamLogs, setStreamLogs] = useState<StreamLogEntry[]>([]);
+  const [streamLogOpen, setStreamLogOpen] = useState(true);
   const [streamStatus, setStreamStatus] = useState<string>("idle");
   const [reviewDetail, setReviewDetail] = useState<ReviewDetailResponse | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
@@ -146,6 +160,10 @@ export function ReviewWorkspace({
   const [ingestMsg, setIngestMsg] = useState<string | null>(null);
   const [ingestErr, setIngestErr] = useState<string | null>(null);
 
+  const runStartRef = useRef<number>(0);
+  const stageStartRef = useRef<number>(0);
+  const logBoxRef = useRef<HTMLDivElement>(null);
+
   const refreshDocCount = useCallback(async () => {
     try {
       const res = await apiClient.listRagDocuments();
@@ -158,6 +176,20 @@ export function ReviewWorkspace({
   useEffect(() => {
     void refreshDocCount();
   }, [refreshDocCount]);
+
+  useEffect(() => {
+    if (!running || !activeNode) return;
+    const id = window.setInterval(() => {
+      setStageElapsedMs(Date.now() - stageStartRef.current);
+    }, 100);
+    return () => window.clearInterval(id);
+  }, [running, activeNode]);
+
+  useEffect(() => {
+    if (logBoxRef.current) {
+      logBoxRef.current.scrollTop = logBoxRef.current.scrollHeight;
+    }
+  }, [streamLogs]);
 
   const handleRepoUrlChange = useCallback((nextUrl: string) => {
     setRepoUrl(nextUrl);
@@ -185,14 +217,28 @@ export function ReviewWorkspace({
     onClearPrefill?.();
   }, [prefill, onClearPrefill]);
 
+  const formatElapsedTag = () => {
+    const sec = ((Date.now() - runStartRef.current) / 1000).toFixed(1);
+    return `${sec.padStart(5, "0")}s`;
+  };
+
   const isCommitUrl = /\/commit\/[0-9a-fA-F]{7,40}/.test(repoUrl.trim());
 
   const handleStartReview = async () => {
+    runStartRef.current = Date.now();
+    stageStartRef.current = Date.now();
     setRunning(true);
     setReviewError(null);
     setHitlFeedback(null);
     setCompletedNodes([]);
+    setActiveNode("fetch_pr_and_docs");
+    setActiveMessage("Starting LangGraph review run...");
+    setStageElapsedMs(0);
     setNodeSummaries({});
+    setNodeDetails({});
+    setExpandedStages({});
+    setStreamLogs([{ ts: "00.0s", tag: "INIT", message: `Triggering review on ${repoUrl}` }]);
+    setStreamLogOpen(true);
     setReviewDetail(null);
     setStreamStatus("starting");
 
@@ -209,22 +255,57 @@ export function ReviewWorkspace({
 
       const es = new EventSource(apiClient.reviewStreamUrl(started.review_id));
 
+      es.addEventListener("node_started", (ev: MessageEvent) => {
+        const parsed = JSON.parse(ev.data) as { node?: string; active_message?: string };
+        if (parsed.node) {
+          stageStartRef.current = Date.now();
+          setStageElapsedMs(0);
+          setActiveNode(parsed.node);
+          setActiveMessage(safeString(parsed.active_message));
+          setStreamLogs((prev) => [
+            ...prev,
+            {
+              ts: formatElapsedTag(),
+              tag: parsed.node!.toUpperCase(),
+              message: safeString(parsed.active_message, `Running ${parsed.node}`),
+            },
+          ]);
+        }
+      });
+
       es.addEventListener("node_update", (ev: MessageEvent) => {
-        const parsed = JSON.parse(ev.data) as { node?: string; summary?: string };
+        const parsed = JSON.parse(ev.data) as {
+          node?: string;
+          summary?: string;
+          details?: Record<string, unknown>;
+        };
         if (parsed.node) {
           const nodeName = parsed.node;
           setCompletedNodes((prev) => (prev.includes(nodeName) ? prev : [...prev, nodeName]));
           if (parsed.summary) {
             setNodeSummaries((prev) => ({ ...prev, [nodeName]: parsed.summary! }));
+            setStreamLogs((prev) => [
+              ...prev,
+              { ts: formatElapsedTag(), tag: "DONE", message: parsed.summary! },
+            ]);
+          }
+          if (parsed.details) {
+            setNodeDetails((prev) => ({ ...prev, [nodeName]: parsed.details! }));
           }
         }
       });
 
       es.addEventListener("hitl_paused", () => {
         setStreamStatus("paused_for_human");
+        setActiveNode(null);
+        setActiveMessage("");
         setCompletedNodes((prev) =>
           prev.includes("hitl_approval_gate") ? prev : [...prev, "hitl_approval_gate"]
         );
+        setStreamLogs((prev) => [
+          ...prev,
+          { ts: formatElapsedTag(), tag: "HITL", message: "Paused for human approval" },
+        ]);
         setRunning(false);
         es.close();
         void apiClient.getReviewDetail(started.review_id).then(setReviewDetail);
@@ -232,6 +313,7 @@ export function ReviewWorkspace({
 
       es.addEventListener("completed", () => {
         setStreamStatus("completed");
+        setActiveNode(null);
         setRunning(false);
         es.close();
         void apiClient.getReviewDetail(started.review_id).then(setReviewDetail);
@@ -250,13 +332,16 @@ export function ReviewWorkspace({
           }
         }
         setReviewError(message);
+        setStreamLogs((prev) => [...prev, { ts: formatElapsedTag(), tag: "ERR", message }]);
         setStreamStatus("error");
+        setActiveNode(null);
         setRunning(false);
         es.close();
       });
     } catch (err) {
       setReviewError(err instanceof Error ? err.message : "Failed to start review");
       setStreamStatus("error");
+      setActiveNode(null);
       setRunning(false);
     }
   };
@@ -402,6 +487,95 @@ export function ReviewWorkspace({
   const changedFiles = safeArray(reviewDetail?.pr_diff?.pr_payload?.files);
   const ragCitations = safeArray(ragResult?.citations);
 
+  const renderStageRow = (step: { id: string; label: string }) => {
+    const done = completedNodes.includes(step.id);
+    const isNext = running && activeNode === step.id;
+    const isReadyForReview =
+      step.id === "hitl_approval_gate" && streamStatus === "paused_for_human";
+    const stepSummary = nodeSummaries[step.id];
+    const details = nodeDetails[step.id];
+    const isExpanded = Boolean(expandedStages[step.id]);
+
+    return (
+      <div
+        key={step.id}
+        onClick={() => {
+          if (done || details) {
+            setExpandedStages((prev) => ({ ...prev, [step.id]: !prev[step.id] }));
+          }
+        }}
+        className={`rounded-2xl px-4 py-3 ${done || details ? "cursor-pointer" : ""} ${
+          isNext || isReadyForReview ? "glass-card-active" : "glass-card"
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3">
+            {done && !isReadyForReview ? (
+              <span className="h-3 w-3 shrink-0 rounded-full bg-[#8B6CFF] shadow-[0_0_8px_#8B6CFF]" />
+            ) : isNext || isReadyForReview ? (
+              <span className="h-3 w-3 shrink-0 animate-pulse rounded-full border-2 border-[#A78BFA]" />
+            ) : (
+              <span className="h-3 w-3 shrink-0 rounded-full border-2 border-[#5B5285]" />
+            )}
+            <span className="text-[15px] font-medium text-[#F5F3FF]">{step.label}</span>
+            {step.id === "validate_fix_patch" && patchRetries > 0 && (
+              <span className="rounded-full border border-amber-400/30 bg-amber-500/15 px-2.5 py-0.5 font-mono text-xs text-amber-200">
+                {patchRetries} retry
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            {isNext && (
+              <span className="tabular-nums font-mono text-xs text-[#D8D0FF]">
+                {(stageElapsedMs / 1000).toFixed(1)}s
+              </span>
+            )}
+            {isReadyForReview ? (
+              <span className="rounded-full bg-[#7C5CFF] px-3.5 py-1 text-xs font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]">
+                Ready for Review
+              </span>
+            ) : isNext ? (
+              <span className="rounded-full bg-[#7C5CFF] px-3.5 py-1 text-xs font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]">
+                Running
+              </span>
+            ) : done ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-[#A79BFF]/15 bg-[#2E2758]/80 px-3 py-1 text-xs font-medium text-[#D8D0FF]">
+                Completed
+                {details &&
+                  (isExpanded ? (
+                    <ChevronDown className="h-3 w-3" />
+                  ) : (
+                    <ChevronRight className="h-3 w-3" />
+                  ))}
+              </span>
+            ) : (
+              <span className="rounded-full border border-[#A79BFF]/12 bg-[#241E46]/70 px-3.5 py-1 text-xs font-medium text-[#A7A0C8]">
+                Queued
+              </span>
+            )}
+          </div>
+        </div>
+
+        {isNext && activeMessage && (
+          <div className="mt-1.5 pl-6 font-mono text-xs text-[#EDE9FE]">{activeMessage}</div>
+        )}
+
+        {!isNext && stepSummary && (
+          <div className="mt-1.5 pl-6 font-mono text-xs text-[#C4BCE8]">{stepSummary}</div>
+        )}
+
+        {isExpanded && details && (
+          <div className="mt-2.5 ml-6 rounded-xl border border-[#A79BFF]/15 bg-[#0B091C]/80 p-3 font-mono text-xs text-[#D8D0FF]">
+            <pre className="overflow-x-auto whitespace-pre-wrap">
+              {JSON.stringify(details, null, 2)}
+            </pre>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-6">
       {/* Top PR Launcher */}
@@ -458,7 +632,6 @@ export function ReviewWorkspace({
           </button>
         </div>
 
-        {/* Example Presets + Demo Fallback Toggle */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
@@ -505,94 +678,68 @@ export function ReviewWorkspace({
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         {/* Left Pane: Glass-Box Live Pipeline Progress */}
-        <section className="glass-panel p-6" data-tour="pipeline-feed">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-semibold text-white">
-                Glass-Box LangGraph Pipeline
-              </h2>
-              <p className="mt-0.5 font-mono text-sm text-[#A7A0C8]">
-                {reviewId ? `run:${reviewId.slice(0, 8)} · ${streamStatus}` : "Awaiting trigger"}
-              </p>
-            </div>
-            {reviewDetail && (
-              <div className="tabular-nums flex flex-wrap items-center gap-2 text-xs">
-                {renderDiffSourceBadge(diffSource, fallbackReason)}
-                <span className="rounded-full border border-emerald-400/25 bg-emerald-500/15 px-3 py-1 font-medium text-emerald-200">
-                  {reviewDetail.review.total_findings} verified
-                </span>
-                <span className="rounded-full border border-amber-400/25 bg-amber-500/15 px-3 py-1 font-medium text-amber-200">
-                  {reviewDetail.review.hallucination_flags} stripped
-                </span>
+        <section className="glass-panel p-6">
+          <div data-tour="pipeline-header" className="space-y-2.5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-white">
+                  Glass-Box LangGraph Pipeline
+                </h2>
+                <p className="mt-0.5 font-mono text-sm text-[#A7A0C8]">
+                  {reviewId ? `run:${reviewId.slice(0, 8)} · ${streamStatus}` : "Awaiting trigger"}
+                </p>
               </div>
-            )}
+              {reviewDetail && (
+                <div className="tabular-nums flex flex-wrap items-center gap-2 text-xs">
+                  {renderDiffSourceBadge(diffSource, fallbackReason)}
+                  <span className="rounded-full border border-emerald-400/25 bg-emerald-500/15 px-3 py-1 font-medium text-emerald-200">
+                    {reviewDetail.review.total_findings} verified
+                  </span>
+                  <span className="rounded-full border border-amber-400/25 bg-amber-500/15 px-3 py-1 font-medium text-amber-200">
+                    {reviewDetail.review.hallucination_flags} stripped
+                  </span>
+                </div>
+              )}
+            </div>
+            {WORKFLOW_STEPS.slice(0, 3).map((step) => renderStageRow(step))}
           </div>
 
-          {running && completedNodes.length === 0 ? (
-            <CubeLoader
-              size="md"
-              label="Streaming LangGraph review..."
-              sublabel={`Routing via ${selectedTier}`}
-            />
-          ) : (
-            <div className="space-y-2.5">
-              {WORKFLOW_STEPS.map((step, idx) => {
-                const done = completedNodes.includes(step.id);
-                const isNext = running && !done && idx === completedNodes.length;
-                const isReadyForReview =
-                  step.id === "hitl_approval_gate" && streamStatus === "paused_for_human";
-                const stepSummary = nodeSummaries[step.id];
+          <div className="mt-2.5 space-y-2.5">
+            {WORKFLOW_STEPS.slice(3).map((step) => renderStageRow(step))}
+          </div>
 
-                return (
-                  <div
-                    key={step.id}
-                    className={`rounded-2xl px-4 py-3 ${
-                      isNext || isReadyForReview ? "glass-card-active" : "glass-card"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-3">
-                        {done && !isReadyForReview ? (
-                          <span className="h-3 w-3 shrink-0 rounded-full bg-[#8B6CFF] shadow-[0_0_8px_#8B6CFF]" />
-                        ) : isNext || isReadyForReview ? (
-                          <span className="h-3 w-3 shrink-0 animate-pulse rounded-full border-2 border-[#A78BFA]" />
-                        ) : (
-                          <span className="h-3 w-3 shrink-0 rounded-full border-2 border-[#5B5285]" />
-                        )}
-                        <span className="text-[15px] font-medium text-[#F5F3FF]">{step.label}</span>
-                        {step.id === "validate_fix_patch" && patchRetries > 0 && (
-                          <span className="rounded-full border border-amber-400/30 bg-amber-500/15 px-2.5 py-0.5 font-mono text-xs text-amber-200">
-                            {patchRetries} retry
-                          </span>
-                        )}
-                      </div>
-
-                      {isReadyForReview ? (
-                        <span className="rounded-full bg-[#7C5CFF] px-3.5 py-1 text-xs font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]">
-                          Ready for Review
-                        </span>
-                      ) : isNext ? (
-                        <span className="rounded-full bg-[#7C5CFF] px-3.5 py-1 text-xs font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]">
-                          Running
-                        </span>
-                      ) : done ? (
-                        <span className="rounded-full border border-[#A79BFF]/15 bg-[#2E2758]/80 px-3.5 py-1 text-xs font-medium text-[#D8D0FF]">
-                          Completed
-                        </span>
-                      ) : (
-                        <span className="rounded-full border border-[#A79BFF]/12 bg-[#241E46]/70 px-3.5 py-1 text-xs font-medium text-[#A7A0C8]">
-                          Queued
-                        </span>
-                      )}
+          {/* Live Agent Stream Log */}
+          {streamLogs.length > 0 && (
+            <div className="mt-4 rounded-2xl border border-[#A79BFF]/15 bg-[#0B091C]/90">
+              <button
+                type="button"
+                onClick={() => setStreamLogOpen((p) => !p)}
+                className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-[#D8D0FF]"
+              >
+                <span className="flex items-center gap-2">
+                  <Terminal className="h-3.5 w-3.5 text-[#A78BFA]" />
+                  Live Agent Stream Log ({streamLogs.length})
+                </span>
+                {streamLogOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5" />
+                )}
+              </button>
+              {streamLogOpen && (
+                <div
+                  ref={logBoxRef}
+                  className="max-h-40 space-y-1 overflow-y-auto border-t border-[#A79BFF]/12 px-4 py-2.5 font-mono text-xs"
+                >
+                  {streamLogs.map((entry, idx) => (
+                    <div key={idx} className="flex gap-2">
+                      <span className="tabular-nums shrink-0 text-[#7C74A8]">[{entry.ts}]</span>
+                      <span className="shrink-0 font-semibold text-[#A78BFA]">{entry.tag}</span>
+                      <span className="text-[#EDE9FE]">→ {entry.message}</span>
                     </div>
-                    {stepSummary && (
-                      <div className="mt-1.5 pl-6 font-mono text-xs text-[#C4BCE8]">
-                        {stepSummary}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -935,7 +1082,6 @@ export function ReviewWorkspace({
             </div>
           )}
 
-          {/* LangChain / MCP Tool-Call Trace Accordion */}
           {toolCallTrace.length > 0 && (
             <div className="rounded-2xl border border-[#A79BFF]/15 bg-[#161233]/75">
               <button
@@ -987,7 +1133,6 @@ export function ReviewWorkspace({
             </div>
           )}
 
-          {/* Auto-Generated & Reflexion-Verified Patch Viewer */}
           {proposedPatch && (
             <div className="rounded-2xl border border-[#A79BFF]/20 bg-[#0B091C]/90 p-5">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -1026,7 +1171,6 @@ export function ReviewWorkspace({
             </div>
           )}
 
-          {/* Verified Findings List */}
           {verifiedFindings.length === 0 ? (
             <div className="glass-card p-5 text-sm text-[#A7A0C8]">
               No verified findings were reported for this PR.

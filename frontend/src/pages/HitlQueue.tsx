@@ -222,7 +222,7 @@ export function HitlQueue() {
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         {/* Left Inbox List */}
-        <div className="glass-panel space-y-3 p-4">
+        <div className="glass-panel space-y-3 p-4" data-tour="hitl-inbox">
           <div className="px-2 py-1 text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
             Approval Inbox ({items.length})
           </div>

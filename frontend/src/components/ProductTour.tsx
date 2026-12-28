@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, ArrowRight, Sparkles, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, X } from "lucide-react";
 
 export type TourNavPage =
   | "workspace"
@@ -9,9 +9,13 @@ export type TourNavPage =
   | "auto-agents"
   | "docs";
 
+type Placement = "top" | "bottom" | "left" | "right";
+
 interface TourStep {
   target: string;
+  fallbackTarget?: string;
   tab: TourNavPage;
+  placement: Placement;
   title: string;
   description: string;
 }
@@ -22,6 +26,7 @@ const TOUR_STEPS: TourStep[] = [
   {
     target: "model-selector",
     tab: "workspace",
+    placement: "bottom",
     title: "Dynamic Multi-Model Router",
     description:
       "Discovers live models and pricing across Gemini, OpenAI, Claude, OpenRouter, and Ollama by capability tier—zero hardcoded model IDs.",
@@ -29,6 +34,7 @@ const TOUR_STEPS: TourStep[] = [
   {
     target: "pr-input",
     tab: "workspace",
+    placement: "bottom",
     title: "PR / Commit URL & Example Presets",
     description:
       "Paste any GitHub /pull/<num> or /commit/<sha> URL, or click an Example Preset like Sample Security PR (#42) to test end-to-end.",
@@ -36,13 +42,15 @@ const TOUR_STEPS: TourStep[] = [
   {
     target: "run-review",
     tab: "workspace",
+    placement: "bottom",
     title: "Run 8-Stage LangGraph Review",
     description:
       "Launches the StateGraph agent: diff fetch, hybrid RAG, AST pre-check, tool-calling review, hallucination guard, and Reflexion patch loop.",
   },
   {
-    target: "pipeline-feed",
+    target: "pipeline-header",
     tab: "workspace",
+    placement: "right",
     title: "Glass-Box Live Activity Feed",
     description:
       "Watch every node stream live over SSE—including files changed, AST issues, tool calls, stripped hallucinations, and self-correction retries.",
@@ -50,20 +58,24 @@ const TOUR_STEPS: TourStep[] = [
   {
     target: "rag-panel",
     tab: "workspace",
+    placement: "left",
     title: "Cited Technical Docs Q&A & Upload",
     description:
       "Query ingested docs with hybrid pgvector + BM25 RRF search or upload custom Markdown rules to get grounded [filename §section, chunk_N] citations.",
   },
   {
     target: "hitl-actions",
+    fallbackTarget: "hitl-inbox",
     tab: "hitl",
+    placement: "top",
     title: "HITL Queue & Oppose / Revise Loop",
     description:
       "Inspect verified vs. stripped findings, auto-fix patches, and unified diffs. Approve & Post, Reject, or Oppose & Ask AI to Revise.",
   },
   {
-    target: "prompt-lab",
+    target: "prompt-lab-toolbar",
     tab: "prompts",
+    placement: "bottom",
     title: "Prompt Lab & Live LLM Render",
     description:
       "Edit versioned Jinja2 templates, fill example variables with one click, and test live LLM output before saving to MongoDB.",
@@ -71,13 +83,15 @@ const TOUR_STEPS: TourStep[] = [
   {
     target: "dashboards-tabs",
     tab: "dashboards",
+    placement: "bottom",
     title: "3-in-1 Executive Dashboards",
     description:
       "Track Engineering BI turnaround, Ragas faithfulness & hallucination metrics, and Redis cache hit ratio + infra health.",
   },
   {
-    target: "auto-agents",
+    target: "auto-agents-watcher",
     tab: "auto-agents",
+    placement: "right",
     title: "Autonomous Watcher & Webhooks",
     description:
       "Run the local git-diff watcher CLI or wire GitHub pull_request webhooks so reviews trigger automatically without manual pasting.",
@@ -85,6 +99,7 @@ const TOUR_STEPS: TourStep[] = [
   {
     target: "nav-docs",
     tab: "docs",
+    placement: "right",
     title: "Docs & Guide Anytime",
     description:
       "Open this reference guide anytime for copyable example inputs, architecture details, and one-click tour replay.",
@@ -104,6 +119,80 @@ interface RectBox {
   left: number;
   width: number;
   height: number;
+}
+
+function findTourTarget(step: TourStep): Element | null {
+  return (
+    document.querySelector(`[data-tour="${step.target}"]`) ||
+    (step.fallbackTarget
+      ? document.querySelector(`[data-tour="${step.fallbackTarget}"]`)
+      : null)
+  );
+}
+
+function computePopoverPosition(
+  cutout: RectBox | null,
+  preferred: Placement,
+  vw: number,
+  vh: number,
+  cardWidth: number,
+  cardHeight: number
+): { top: number; left: number } {
+  if (!cutout) {
+    return {
+      top: Math.max(16, Math.round((vh - cardHeight) / 2)),
+      left: Math.max(16, Math.round((vw - cardWidth) / 2)),
+    };
+  }
+
+  const gap = 16;
+  const margin = 16;
+  const spaceBottom = vh - (cutout.top + cutout.height + gap);
+  const spaceTop = cutout.top - gap;
+  const spaceRight = vw - (cutout.left + cutout.width + gap);
+  const spaceLeft = cutout.left - gap;
+
+  const fits = (p: Placement): boolean => {
+    if (p === "bottom") return spaceBottom >= cardHeight + margin;
+    if (p === "top") return spaceTop >= cardHeight + margin;
+    if (p === "right") return spaceRight >= cardWidth + margin;
+    return spaceLeft >= cardWidth + margin;
+  };
+
+  let chosen: Placement = preferred;
+  if (!fits(preferred)) {
+    const candidates: Array<{ p: Placement; score: number }> = [
+      { p: "bottom", score: spaceBottom - cardHeight },
+      { p: "top", score: spaceTop - cardHeight },
+      { p: "right", score: spaceRight - cardWidth },
+      { p: "left", score: spaceLeft - cardWidth },
+    ];
+    candidates.sort((a, b) => b.score - a.score);
+    chosen = candidates[0].p;
+  }
+
+  let top = margin;
+  let left = margin;
+  if (chosen === "bottom") {
+    top = cutout.top + cutout.height + gap;
+    left = cutout.left + cutout.width - cardWidth > margin && cutout.left > vw * 0.55
+      ? cutout.left + cutout.width - cardWidth
+      : cutout.left;
+  } else if (chosen === "top") {
+    top = cutout.top - cardHeight - gap;
+    left = cutout.left;
+  } else if (chosen === "right") {
+    top = cutout.top;
+    left = cutout.left + cutout.width + gap;
+  } else {
+    top = cutout.top;
+    left = cutout.left - cardWidth - gap;
+  }
+
+  return {
+    top: Math.min(Math.max(margin, top), vh - cardHeight - margin),
+    left: Math.min(Math.max(margin, left), vw - cardWidth - margin),
+  };
 }
 
 export function ProductTour({
@@ -140,43 +229,63 @@ export function ProductTour({
 
   const step = TOUR_STEPS[stepIdx] ?? TOUR_STEPS[0];
 
-  const measureTarget = useCallback(() => {
-    const el = document.querySelector(`[data-tour="${step.target}"]`);
-    if (!el) {
-      setRect(null);
-      return;
-    }
-    const r = el.getBoundingClientRect();
-    setRect({
-      top: r.top,
-      left: r.left,
-      width: r.width,
-      height: r.height,
-    });
-  }, [step.target]);
-
   useEffect(() => {
     if (!open) return;
     onSelectTab(step.tab);
+    setRect(null);
 
-    let rafId = 0;
-    const timer = window.setTimeout(() => {
-      const el = document.querySelector(`[data-tour="${step.target}"]`);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+    let resizeObs: ResizeObserver | null = null;
+    let mutObs: MutationObserver | null = null;
+    let cancelled = false;
+    let scrolled = false;
+
+    const updateMeasure = () => {
+      if (cancelled) return;
+      const el = findTourTarget(step);
+      if (!el) return;
+      if (!scrolled) {
+        scrolled = true;
+        el.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
       }
-      rafId = window.requestAnimationFrame(() => measureTarget());
-    }, 120);
-
-    window.addEventListener("resize", measureTarget);
-    window.addEventListener("scroll", measureTarget, true);
-    return () => {
-      window.clearTimeout(timer);
-      window.cancelAnimationFrame(rafId);
-      window.removeEventListener("resize", measureTarget);
-      window.removeEventListener("scroll", measureTarget, true);
+      const r = el.getBoundingClientRect();
+      setRect({
+        top: r.top,
+        left: r.left,
+        width: r.width,
+        height: Math.min(r.height, window.innerHeight * 0.72),
+      });
+      if (!resizeObs && typeof ResizeObserver !== "undefined") {
+        resizeObs = new ResizeObserver(() => updateMeasure());
+        resizeObs.observe(el);
+      }
     };
-  }, [open, step.tab, step.target, onSelectTab, measureTarget]);
+
+    const startTime = Date.now();
+    const poll = window.setInterval(() => {
+      updateMeasure();
+      if (findTourTarget(step) || Date.now() - startTime > 2500) {
+        window.clearInterval(poll);
+      }
+    }, 80);
+
+    if (typeof MutationObserver !== "undefined") {
+      mutObs = new MutationObserver(() => updateMeasure());
+      mutObs.observe(document.body, { childList: true, subtree: true });
+    }
+
+    window.addEventListener("resize", updateMeasure);
+    window.addEventListener("scroll", updateMeasure, true);
+    updateMeasure();
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(poll);
+      resizeObs?.disconnect();
+      mutObs?.disconnect();
+      window.removeEventListener("resize", updateMeasure);
+      window.removeEventListener("scroll", updateMeasure, true);
+    };
+  }, [open, step, onSelectTab]);
 
   useEffect(() => {
     if (!open) return;
@@ -197,7 +306,7 @@ export function ProductTour({
   if (!open) return null;
 
   const pad = 8;
-  const cutout = rect
+  const cutout: RectBox | null = rect
     ? {
         top: Math.max(4, rect.top - pad),
         left: Math.max(4, rect.left - pad),
@@ -209,24 +318,15 @@ export function ProductTour({
   const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
   const vh = typeof window !== "undefined" ? window.innerHeight : 800;
   const cardWidth = Math.min(390, vw - 32);
-
-  let cardTop = vh / 2 - 120;
-  let cardLeft = vw / 2 - cardWidth / 2;
-  if (cutout) {
-    const spaceBelow = vh - (cutout.top + cutout.height);
-    cardTop =
-      spaceBelow > 240
-        ? cutout.top + cutout.height + 16
-        : Math.max(16, cutout.top - 230);
-    cardLeft = Math.min(Math.max(16, cutout.left), vw - cardWidth - 16);
-  }
+  const cardHeight = 220;
+  const pos = computePopoverPosition(cutout, step.placement, vw, vh, cardWidth, cardHeight);
 
   const progressPct = Math.round(((stepIdx + 1) / TOUR_STEPS.length) * 100);
   const isLast = stepIdx === TOUR_STEPS.length - 1;
 
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Product Tour">
-      {/* Crisp SVG Cutout Backdrop (zero blur so spotlighted target stays 100% sharp) */}
+      {/* Crisp SVG Cutout Backdrop (zero blur so spotlighted element is 100% sharp) */}
       <svg
         className="fixed inset-0 h-full w-full cursor-pointer"
         onClick={finishTour}
@@ -254,7 +354,7 @@ export function ProductTour({
           y="0"
           width="100%"
           height="100%"
-          fill="rgba(7, 5, 20, 0.74)"
+          fill="rgba(7, 5, 20, 0.78)"
           mask="url(#mergeguard-tour-mask)"
         />
       </svg>
@@ -272,18 +372,17 @@ export function ProductTour({
         />
       )}
 
-      {/* Floating Glass Popover */}
+      {/* High-Opacity Floating Tour Card (no text bleed-through) */}
       <div
-        className="glass-panel fixed z-50 space-y-4 p-5 transition-all duration-200"
+        className="fixed z-50 space-y-4 rounded-2xl border border-[#8B6CFF]/50 bg-[#14102E]/[0.97] p-5 shadow-[0_24px_64px_rgba(3,2,14,0.9)] transition-all duration-200"
         style={{
-          top: Math.min(Math.max(16, cardTop), vh - 250),
-          left: cardLeft,
+          top: pos.top,
+          left: pos.left,
           width: cardWidth,
         }}
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#7C5CFF]/25 px-3 py-1 text-xs font-semibold text-[#D8D0FF]">
-            <Sparkles className="h-3.5 w-3.5 text-[#A78BFA]" />
+          <span className="rounded-full bg-[#7C5CFF]/25 px-3 py-1 text-xs font-semibold text-[#D8D0FF]">
             Step {stepIdx + 1} of {TOUR_STEPS.length}
           </span>
           <button

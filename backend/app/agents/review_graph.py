@@ -411,6 +411,7 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
         trace.append("index_and_retrieve_rag")
         return {
             "rag_citations": list(rag_res.get("chunks", [])),
+            "rag_query": query,
             "node_trace": trace,
         }
 
@@ -432,6 +433,7 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
         trace.append("static_precheck")
         return {
             "static_findings": static_findings,
+            "files_scanned": len(file_codes),
             "node_trace": trace,
         }
 

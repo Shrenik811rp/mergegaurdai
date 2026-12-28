@@ -89,7 +89,7 @@ export function DynamicModelSelector({
   const activeStatus = getStatusDot(activePrimary);
 
   return (
-    <div className="relative flex items-center gap-2.5" ref={popoverRef}>
+    <div className="relative flex shrink-0 items-center gap-2.5" ref={popoverRef}>
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}

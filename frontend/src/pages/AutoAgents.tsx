@@ -65,10 +65,10 @@ export function AutoAgents({ onNavigateToHitl }: AutoAgentsProps) {
   };
 
   return (
-    <div className="space-y-6" data-tour="auto-agents">
+    <div className="space-y-6">
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         {/* Local Project Watcher */}
-        <section className="glass-panel space-y-4 p-6">
+        <section className="glass-panel space-y-4 p-6" data-tour="auto-agents-watcher">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7C5CFF]/20 text-[#A78BFA]">
               <Terminal className="h-5 w-5" />

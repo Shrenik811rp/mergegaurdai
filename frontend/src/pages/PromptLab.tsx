@@ -106,7 +106,7 @@ export function PromptLab() {
   };
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-4" data-tour="prompt-lab">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-4">
       <div className="glass-panel space-y-3 p-4">
         <div className="px-2 py-1 text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
           Templates ({prompts.length})
@@ -146,7 +146,10 @@ export function PromptLab() {
           <CubeLoader size="md" label="Loading prompt specification..." />
         ) : (
           <>
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div
+              className="flex flex-wrap items-center justify-between gap-3"
+              data-tour="prompt-lab-toolbar"
+            >
               <div>
                 <h2 className="text-lg font-semibold text-white">
                   {spec.name}{" "}
