@@ -1,4 +1,4 @@
-"""PR review orchestration and real-time Server-Sent Events (SSE) streaming endpoints."""
+"""PR review orchestration, local diff ingestion, and real-time SSE streaming endpoints."""
 
 import asyncio
 import json
@@ -28,12 +28,23 @@ _TERMINAL_OR_PAUSED = frozenset({"paused_for_human", "completed", "rejected", "f
 
 
 class ReviewStartRequest(BaseModel):
-    """Request payload to start a LangGraph PR review."""
+    """Request payload to start a LangGraph PR or commit review."""
 
     repo_url: str = Field(min_length=1)
-    pr_number: int = Field(ge=1)
+    pr_number: int = Field(default=1, ge=0)
     model_tier: str | None = None
     use_sample_fallback: bool = True
+    run_sync: bool = False
+
+
+class LocalReviewStartRequest(BaseModel):
+    """Request payload to review an uncommitted local git diff."""
+
+    repo_name: str = Field(min_length=1)
+    branch: str = Field(default="HEAD")
+    diff_text: str = Field(min_length=1)
+    commit_summary: str = ""
+    model_tier: str | None = None
     run_sync: bool = False
 
 
@@ -50,28 +61,152 @@ def _format_sse(event: str, data: dict[str, Any]) -> str:
     return f"event: {event}\ndata: {json.dumps(data, default=str)}\n\n"
 
 
+def _count_diff_lines(diff_text: str) -> tuple[int, int]:
+    added = 0
+    removed = 0
+    for line in diff_text.splitlines():
+        if line.startswith("+") and not line.startswith("+++"):
+            added += 1
+        elif line.startswith("-") and not line.startswith("---"):
+            removed += 1
+    return added, removed
+
+
+def _build_node_sse_payload(
+    review_id: str, node_name: str, node_data: dict[str, Any]
+) -> dict[str, Any]:
+    """Build structured glass-box summary & details for each LangGraph node update."""
+    details: dict[str, Any] = {}
+    summary = f"Completed {node_name}"
+
+    if node_name == "fetch_pr_and_docs":
+        pr_payload = node_data.get("pr_payload") or {}
+        files = pr_payload.get("files") or []
+        diff_text = str(pr_payload.get("diff_text", ""))
+        added, removed = _count_diff_lines(diff_text)
+        diff_source = str(node_data.get("diff_source") or pr_payload.get("source") or "github_api")
+        fallback_reason = node_data.get("fallback_reason") or pr_payload.get("fallback_reason")
+        details = {
+            "files_count": len(files),
+            "lines_added": added,
+            "lines_removed": removed,
+            "diff_source": diff_source,
+            "fallback_reason": fallback_reason,
+        }
+        summary = f"Fetched {len(files)} file(s) (+{added}/-{removed}) via {diff_source}"
+    elif node_name == "index_and_retrieve_rag":
+        rag_count = len(node_data.get("rag_citations") or [])
+        details = {"rag_chunks_count": rag_count}
+        summary = f"Retrieved {rag_count} doc chunk(s) via hybrid pgvector + BM25 RRF"
+    elif node_name == "static_precheck":
+        static_count = len(node_data.get("static_findings") or [])
+        details = {"static_findings_count": static_count}
+        summary = f"AST & regex security scan flagged {static_count} issue(s)"
+    elif node_name == "llm_code_and_docs_review":
+        tool_calls = [
+            tc.get("tool_name")
+            for tc in (node_data.get("tool_call_trace") or [])
+            if isinstance(tc, dict)
+        ]
+        raw_count = len(node_data.get("raw_llm_findings") or []) + len(
+            node_data.get("docs_drift_findings") or []
+        )
+        model_id = str(node_data.get("resolved_model_id") or "")
+        details = {
+            "tool_calls": tool_calls,
+            "raw_findings_count": raw_count,
+            "resolved_model_id": model_id,
+        }
+        summary = (
+            f"Model {model_id or 'router'} ran {len(tool_calls)} tool call(s), "
+            f"drafted {raw_count} finding(s)"
+        )
+    elif node_name == "hallucination_and_eval_guard":
+        verified_count = len(node_data.get("verified_findings") or [])
+        stripped_count = int(node_data.get("hallucination_flags") or 0)
+        reasons = list(node_data.get("hallucination_reasons") or [])
+        details = {
+            "verified_count": verified_count,
+            "stripped_count": stripped_count,
+            "stripped_reasons": reasons,
+        }
+        summary = (
+            f"Verified {verified_count} finding(s); stripped {stripped_count} hallucinated item(s)"
+        )
+    elif node_name == "generate_fix_patch":
+        rev = int(node_data.get("revision_count") or 0)
+        details = {"patch_attempt": rev + 1}
+        summary = f"Synthesized auto-fix patch (attempt #{rev + 1})"
+    elif node_name == "validate_fix_patch":
+        passed = bool(node_data.get("patch_validation_passed", True))
+        errors = list(node_data.get("patch_validation_errors") or [])
+        retries = int(node_data.get("patch_retry_count") or 0)
+        details = {
+            "patch_passed": passed,
+            "patch_errors": errors,
+            "patch_retry_count": retries,
+        }
+        summary = (
+            "Patch passed AST & security validation"
+            if passed
+            else f"Patch failed validation ({len(errors)} error(s)); Reflexion retry #{retries}"
+        )
+    elif node_name == "hitl_approval_gate":
+        rev = int(node_data.get("revision_count") or 0)
+        details = {"revision_count": rev}
+        summary = "Paused at HITL approval gate awaiting human review"
+
+    return {
+        "review_id": review_id,
+        "node": node_name,
+        "summary": summary,
+        "details": details,
+        "hallucination_flags": node_data.get("hallucination_flags"),
+    }
+
+
 async def _execute_review_task(
     review_id: str,
     thread_id: str,
     req: ReviewStartRequest,
     llm_router: LLMRouter,
     queue: asyncio.Queue[dict[str, Any] | None],
+    trigger_source: str = "manual",
+    local_payload: dict[str, Any] | None = None,
 ) -> None:
     logger = get_logger("app.api.reviews")
     settings = get_settings()
     tier = req.model_tier or settings.agent_default_review_tier
 
+    initial_state: dict[str, Any] = {
+        "review_id": review_id,
+        "thread_id": thread_id,
+        "repo_url": req.repo_url,
+        "pr_number": req.pr_number,
+        "model_tier": tier,
+        "use_sample_fallback": req.use_sample_fallback,
+        "trigger_source": trigger_source,
+    }
+    if local_payload is not None:
+        initial_state["local_diff_text"] = local_payload.get("diff_text")
+        initial_state["diff_source"] = "local_watcher"
+        initial_state["pr_payload"] = {
+            "repo": local_payload.get("repo", req.repo_url),
+            "pr_number": req.pr_number,
+            "title": local_payload.get("commit_summary")
+            or f"Local diff on {local_payload.get('branch', 'HEAD')}",
+            "author": "local-watcher",
+            "base_branch": "HEAD",
+            "head_branch": local_payload.get("branch", "HEAD"),
+            "source": "local_watcher",
+            "fallback_reason": None,
+            "diff_text": local_payload.get("diff_text", ""),
+        }
+
     try:
         async with get_compiled_review_graph(llm_router=llm_router) as graph:
             async for chunk in graph.astream(
-                {
-                    "review_id": review_id,
-                    "thread_id": thread_id,
-                    "repo_url": req.repo_url,
-                    "pr_number": req.pr_number,
-                    "model_tier": tier,
-                    "use_sample_fallback": req.use_sample_fallback,
-                },
+                initial_state,
                 config={"configurable": {"thread_id": thread_id}},
                 stream_mode="updates",
             ):
@@ -83,24 +218,18 @@ async def _execute_review_task(
                                 "review_id": review_id,
                                 "thread_id": thread_id,
                                 "status": "paused_for_human",
+                                "summary": "Paused at HITL approval gate awaiting human review",
                             },
                         }
                     )
                     continue
 
                 for node_name, node_data in chunk.items():
+                    data_dict = node_data if isinstance(node_data, dict) else {}
                     await queue.put(
                         {
                             "event": "node_update",
-                            "data": {
-                                "review_id": review_id,
-                                "node": node_name,
-                                "hallucination_flags": (
-                                    node_data.get("hallucination_flags")
-                                    if isinstance(node_data, dict)
-                                    else None
-                                ),
-                            },
+                            "data": _build_node_sse_payload(review_id, node_name, data_dict),
                         }
                     )
     except Exception as exc:
@@ -147,13 +276,87 @@ async def start_review(
     _STREAM_QUEUES[review_id] = queue
 
     if req.run_sync:
-        await _execute_review_task(review_id, thread_id, req, llm_router, queue)
+        await _execute_review_task(review_id, thread_id, req, llm_router, queue, "manual", None)
         async with factory() as session:
             row = await session.get(Review, uuid.UUID(review_id))
             current_status = row.status if row else "paused_for_human"
     else:
         task = asyncio.create_task(
-            _execute_review_task(review_id, thread_id, req, llm_router, queue)
+            _execute_review_task(review_id, thread_id, req, llm_router, queue, "manual", None)
+        )
+        _BACKGROUND_TASKS.add(task)
+        task.add_done_callback(_BACKGROUND_TASKS.discard)
+        current_status = "queued"
+
+    return ReviewStartResponse(
+        review_id=review_id,
+        thread_id=thread_id,
+        status=current_status,
+        stream_url=f"/api/v1/reviews/{review_id}/stream",
+    )
+
+
+@router.post(
+    "/start-local", response_model=ReviewStartResponse, status_code=status.HTTP_202_ACCEPTED
+)
+async def start_local_review(
+    req: LocalReviewStartRequest,
+    llm_router: LLMRouter = Depends(get_llm_router),  # noqa: B008
+) -> ReviewStartResponse:
+    """Launch a LangGraph review directly from a local git diff."""
+    settings = get_settings()
+    review_id = str(uuid.uuid4())
+    thread_id = f"thr-{uuid.uuid4().hex[:12]}"
+    tier = req.model_tier or settings.agent_default_review_tier
+    repo_label = f"local://{req.repo_name}@{req.branch}"
+
+    factory = get_session_factory()
+    async with factory() as session, session.begin():
+        session.add(
+            Review(
+                id=uuid.UUID(review_id),
+                repo_url=repo_label,
+                pr_number=0,
+                status="queued",
+                model_tier=tier,
+            )
+        )
+
+    queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+    _STREAM_QUEUES[review_id] = queue
+
+    wrapped_req = ReviewStartRequest(
+        repo_url=repo_label,
+        pr_number=0,
+        model_tier=tier,
+        use_sample_fallback=False,
+        run_sync=req.run_sync,
+    )
+    local_payload = {
+        "repo": req.repo_name,
+        "branch": req.branch,
+        "commit_summary": req.commit_summary,
+        "diff_text": req.diff_text,
+    }
+
+    if req.run_sync:
+        await _execute_review_task(
+            review_id, thread_id, wrapped_req, llm_router, queue, "local_watcher", local_payload
+        )
+        async with factory() as session:
+            row = await session.get(Review, uuid.UUID(review_id))
+            current_status = row.status if row else "paused_for_human"
+    else:
+        task = asyncio.create_task(
+            _execute_review_task(
+                review_id,
+                thread_id,
+                wrapped_req,
+                llm_router,
+                queue,
+                "local_watcher",
+                local_payload,
+            )
         )
         _BACKGROUND_TASKS.add(task)
         task.add_done_callback(_BACKGROUND_TASKS.discard)
@@ -302,7 +505,7 @@ async def stream_review_events(review_id: str) -> StreamingResponse:
 
                 if msg is None:
                     break
-                yield _format_sse(str(msg["event"]), dict(msg["data"]))
+                yield _format_sse(msg["event"], msg["data"])
         finally:
             _STREAM_QUEUES.pop(review_id, None)
 
@@ -311,6 +514,7 @@ async def stream_review_events(review_id: str) -> StreamingResponse:
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },
     )

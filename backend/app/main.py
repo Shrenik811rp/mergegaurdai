@@ -19,6 +19,7 @@ from app.api.models import router as models_router
 from app.api.prompts import router as prompts_router
 from app.api.rag import router as rag_router
 from app.api.reviews import router as reviews_router
+from app.api.webhooks import router as webhooks_router
 from app.core.config import get_settings
 from app.core.logging import bind_request_id, clear_request_context, configure_logging, get_logger
 from app.db.mongodb import close_mongo, ensure_mongo_indexes, init_mongo
@@ -118,6 +119,7 @@ def create_app() -> FastAPI:
     application.include_router(models_router)
     application.include_router(rag_router)
     application.include_router(reviews_router)
+    application.include_router(webhooks_router)
     application.include_router(hitl_router)
     application.include_router(prompts_router)
     application.include_router(analytics_router)

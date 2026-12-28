@@ -13,6 +13,7 @@ build/
 
 # Secrets & local env files (keep .env.example tracked)
 .env
+*.env
 .env.local
 .env.*.local
 !.env.example

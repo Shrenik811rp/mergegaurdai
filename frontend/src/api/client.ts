@@ -20,6 +20,7 @@ import type {
   ReviewStartRequest,
   ReviewStartResponse,
   ReviewSummary,
+  WebhookRecentResponse,
 } from "../types/api";
 
 const RAW_API_BASE = (import.meta.env.VITE_API_BASE_URL || "/api/v1")
@@ -54,6 +55,10 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export const apiClient = {
+  apiBaseUrl(): string {
+    return API_BASE;
+  },
+
   getHealthReady(): Promise<HealthReadyResponse> {
     return requestJson<HealthReadyResponse>(`${HEALTH_BASE}/health/ready`);
   },
@@ -125,13 +130,17 @@ export const apiClient = {
 
   submitHitlDecision(
     itemId: string,
-    decision: "approved" | "rejected",
+    decision: "approved" | "rejected" | "revise",
     reviewerNote: string
   ): Promise<HitlDecisionResponse> {
     return requestJson<HitlDecisionResponse>(`${API_BASE}/hitl/${itemId}/decision`, {
       method: "POST",
       body: JSON.stringify({ decision, reviewer_note: reviewerNote }),
     });
+  },
+
+  listRecentWebhooks(): Promise<WebhookRecentResponse> {
+    return requestJson<WebhookRecentResponse>(`${API_BASE}/webhooks/recent`);
   },
 
   auditExportUrl(format: "json" | "csv"): string {

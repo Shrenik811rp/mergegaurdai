@@ -323,11 +323,39 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
         model_tier = state.get("model_tier") or settings.agent_default_review_tier
         use_sample = state.get("use_sample_fallback", True)
 
-        pr_payload = await github_fetch_pr(
-            repo_url=repo_url,
-            pr_number=pr_number,
-            use_sample_fallback=use_sample,
-        )
+        local_diff = state.get("local_diff_text")
+        if local_diff:
+            base_payload = dict(state.get("pr_payload") or {})
+            file_entries = [
+                {
+                    "filename": line[4:].strip().removeprefix("b/"),
+                    "status": "modified",
+                    "additions": 1,
+                }
+                for line in local_diff.splitlines()
+                if line.startswith("+++ ") and line[4:].strip() != "/dev/null"
+            ]
+            pr_payload: dict[str, Any] = {
+                "repo": str(base_payload.get("repo") or repo_url),
+                "pr_number": pr_number,
+                "title": str(base_payload.get("title") or "Local uncommitted diff"),
+                "author": "local-watcher",
+                "base_branch": "HEAD",
+                "head_branch": str(base_payload.get("head_branch") or "HEAD"),
+                "source": "local_watcher",
+                "fallback_reason": None,
+                "files": file_entries,
+                "diff_text": local_diff,
+            }
+        else:
+            pr_payload = await github_fetch_pr(
+                repo_url=repo_url,
+                pr_number=pr_number,
+                use_sample_fallback=use_sample,
+            )
+
+        diff_source = str(pr_payload.get("source") or "github_api")
+        fallback_reason = pr_payload.get("fallback_reason")
 
         diffs_coll = get_pr_diffs_collection(settings)
         insert_res = await diffs_coll.insert_one(
@@ -366,6 +394,8 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
             "review_id": review_id,
             "model_tier": model_tier,
             "pr_payload": pr_payload,
+            "diff_source": diff_source,
+            "fallback_reason": fallback_reason,
             "mongo_diff_id": mongo_diff_id,
             "node_trace": trace,
         }
@@ -670,6 +700,9 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
                     "tool_call_trace": normalized_tool_trace,
                     "hallucination_flags": hallucination_flags,
                     "hallucination_reasons": reasons,
+                    "diff_source": state.get("diff_source", "github_api"),
+                    "fallback_reason": state.get("fallback_reason"),
+                    "trigger_source": state.get("trigger_source", "manual"),
                     "telemetry": telemetry,
                     "node_trace": trace,
                     "updated_at": datetime.now(UTC),
@@ -689,6 +722,8 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
     async def generate_fix_patch(state: ReviewState) -> dict[str, Any]:
         verified = state.get("verified_findings", [])
         prior_errors = state.get("patch_validation_errors", [])
+        human_feedback = str(state.get("human_feedback", "")).strip()
+        revision_count = int(state.get("revision_count", 0))
         tier = state.get("model_tier") or settings.agent_default_review_tier
 
         findings_text = "\n".join(
@@ -699,6 +734,11 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
         error_feedback = (
             f"\nPrevious patch failed validation with errors: {prior_errors}. Fix them."
             if prior_errors
+            else ""
+        )
+        critique_feedback = (
+            f"\nHuman reviewer requested revision (#{revision_count}): {human_feedback}"
+            if human_feedback
             else ""
         )
         patch_resp = await _call_router_with_tools(
@@ -714,7 +754,9 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
                 ),
                 LLMMessage(
                     role="user",
-                    content=f"Verified findings:\n{findings_text}{error_feedback}",
+                    content=(
+                        f"Verified findings:\n{findings_text}{error_feedback}{critique_feedback}"
+                    ),
                 ),
             ],
             max_tokens=512,
@@ -729,18 +771,34 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
                 for f in verified
                 if f.get("suggested_fix")
             ]
-            proposed_patch = (
+            base_patch = (
                 "\n\n".join(fixes)
                 if fixes
                 else "import os\nAPP_SECRET = os.environ.get(\"APP_SECRET\", \"\")\n"
             )
+            if human_feedback:
+                safe_note = human_feedback.replace("\n", " ")[:120]
+                proposed_patch = f"# Revision #{revision_count} ({safe_note})\n{base_patch}"
+            else:
+                proposed_patch = base_patch
         else:
             proposed_patch = patch_resp.content.strip()
+
+        history = list(state.get("revision_history", []))
+        history.append(
+            {
+                "revision": revision_count,
+                "trigger": "human_revise" if human_feedback else "initial_or_reflexion",
+                "feedback": human_feedback or "; ".join(prior_errors),
+                "patch_preview": proposed_patch[:240],
+            }
+        )
 
         trace = list(state.get("node_trace", []))
         trace.append("generate_fix_patch")
         return {
             "proposed_patch": proposed_patch,
+            "revision_history": history,
             "node_trace": trace,
         }
 
@@ -834,6 +892,22 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
             if review is not None:
                 review.status = "paused_for_human"
 
+        traces_coll = get_agent_traces_collection(settings)
+        await traces_coll.update_one(
+            {"review_id": state["review_id"]},
+            {
+                "$set": {
+                    "revision_count": int(state.get("revision_count", 0)),
+                    "revision_history": state.get("revision_history", []),
+                    "diff_source": state.get("diff_source", "github_api"),
+                    "fallback_reason": state.get("fallback_reason"),
+                    "trigger_source": state.get("trigger_source", "manual"),
+                    "updated_at": datetime.now(UTC),
+                }
+            },
+            upsert=True,
+        )
+
         human_payload = interrupt(
             {
                 "review_id": state["review_id"],
@@ -844,6 +918,7 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
                 "proposed_patch": state.get("proposed_patch", ""),
                 "patch_validation_passed": state.get("patch_validation_passed", True),
                 "tool_call_trace": state.get("tool_call_trace", []),
+                "revision_count": int(state.get("revision_count", 0)),
             }
         )
 
@@ -854,13 +929,24 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
 
         trace = list(state.get("node_trace", []))
         trace.append("hitl_approval_gate")
-        return {
+        result_state: dict[str, Any] = {
             "hitl_item_id": hitl_item_id,
             "hitl_decision": decision,
             "reviewer_note": reviewer_note,
             "approval_token": approval_token,
             "node_trace": trace,
         }
+        if decision == "revise":
+            result_state["revision_count"] = int(state.get("revision_count", 0)) + 1
+            result_state["human_feedback"] = reviewer_note
+            result_state["patch_retry_count"] = 0
+            result_state["patch_validation_errors"] = []
+        return result_state
+
+    def _route_after_hitl_gate(state: ReviewState) -> str:
+        if state.get("hitl_decision") == "revise":
+            return "generate_fix_patch"
+        return "execute_approved_action"
 
     async def execute_approved_action(state: ReviewState) -> dict[str, Any]:
         review_uuid = uuid.UUID(state["review_id"])
@@ -979,7 +1065,14 @@ def _build_workflow(llm_router: LLMRouter | None = None) -> StateGraph[ReviewSta
             "hitl_approval_gate": "hitl_approval_gate",
         },
     )
-    builder.add_edge("hitl_approval_gate", "execute_approved_action")
+    builder.add_conditional_edges(
+        "hitl_approval_gate",
+        _route_after_hitl_gate,
+        {
+            "generate_fix_patch": "generate_fix_patch",
+            "execute_approved_action": "execute_approved_action",
+        },
+    )
     builder.add_edge("execute_approved_action", END)
     return builder
 

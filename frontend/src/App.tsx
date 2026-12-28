@@ -1,24 +1,35 @@
-import { useEffect, useState } from "react";
-import { GitPullRequest, CheckSquare, FlaskConical, BarChart3, Menu, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import {
+  GitPullRequest,
+  CheckSquare,
+  FlaskConical,
+  BarChart3,
+  Bot,
+  BookOpenText,
+  Compass,
+  Menu,
+  X,
+} from "lucide-react";
 import { apiClient } from "./api/client";
 import { FullPagePreloader } from "./components/CubeLoader";
 import { DynamicModelSelector } from "./components/DynamicModelSelector";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { ProductTour, type TourNavPage } from "./components/ProductTour";
+import { AutoAgents } from "./pages/AutoAgents";
 import { Dashboards } from "./pages/Dashboards";
+import { Documentation } from "./pages/Documentation";
 import { HitlQueue } from "./pages/HitlQueue";
 import { PromptLab } from "./pages/PromptLab";
 import { ReviewWorkspace } from "./pages/ReviewWorkspace";
-import { safeLower, safeString } from "./utils/safe";
-import type { CapabilityTier, HealthDependencyInfo, HealthReadyResponse } from "./types/api";
-
-type NavPage = "workspace" | "hitl" | "prompts" | "dashboards";
+import type { CapabilityTier } from "./types/api";
 
 const NAV_ITEMS: Array<{
-  id: NavPage;
+  id: TourNavPage;
   label: string;
   subtitle: string;
   shortcut: string;
   icon: typeof GitPullRequest;
+  tourId?: string;
 }> = [
   {
     id: "workspace",
@@ -30,7 +41,7 @@ const NAV_ITEMS: Array<{
   {
     id: "hitl",
     label: "HITL Queue",
-    subtitle: "Human approval gate & audit log",
+    subtitle: "Human approval gate & AI revision loop",
     shortcut: "2",
     icon: CheckSquare,
   },
@@ -47,6 +58,21 @@ const NAV_ITEMS: Array<{
     subtitle: "Engineering BI, AI Evals & Infra Ops",
     shortcut: "4",
     icon: BarChart3,
+  },
+  {
+    id: "auto-agents",
+    label: "Auto-Agents",
+    subtitle: "Local watcher CLI & GitHub webhooks",
+    shortcut: "5",
+    icon: Bot,
+  },
+  {
+    id: "docs",
+    label: "Docs & Guide",
+    subtitle: "Interactive examples, architecture & FAQ",
+    shortcut: "6",
+    icon: BookOpenText,
+    tourId: "nav-docs",
   },
 ];
 
@@ -67,22 +93,21 @@ function BrandMark() {
 }
 
 export function App() {
-  const [page, setPage] = useState<NavPage>("workspace");
+  const [page, setPage] = useState<TourNavPage>("workspace");
   const [selectedTier, setSelectedTier] = useState<CapabilityTier>("tier:lightweight");
   const [booting, setBooting] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [health, setHealth] = useState<HealthReadyResponse | null>(null);
+  const [tourOpen, setTourOpen] = useState(false);
+  const [workspacePrefill, setWorkspacePrefill] = useState<{
+    repoUrl: string;
+    prNumber: string;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
     void apiClient
       .getHealthReady()
-      .then((res) => {
-        if (active) setHealth(res);
-      })
-      .catch(() => {
-        if (active) setHealth(null);
-      })
+      .catch(() => null)
       .finally(() => {
         if (active) setBooting(false);
       });
@@ -93,6 +118,7 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {
+      if (tourOpen) return;
       const tag = (ev.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       const match = NAV_ITEMS.find((item) => item.shortcut === ev.key);
@@ -100,48 +126,23 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [tourOpen]);
+
+  const handleOpenTour = useCallback(() => setTourOpen(true), []);
+  const handleCloseTour = useCallback(() => setTourOpen(false), []);
 
   const currentNav = NAV_ITEMS.find((n) => n.id === page) ?? NAV_ITEMS[0];
-  const topStatus = safeLower(health?.status);
-  const depEntries = Object.entries(health?.dependencies ?? {}) as Array<
-    [string, string | HealthDependencyInfo]
-  >;
-
-  const isDepHealthy = (dep: string | HealthDependencyInfo): boolean => {
-    if (typeof dep === "string") {
-      const s = safeLower(dep);
-      return s === "healthy" || s === "ready" || s === "ok";
-    }
-    const statusOk = safeLower(dep?.status) === "healthy";
-    const pgvectorOk =
-      dep?.pgvector === undefined || safeLower(dep.pgvector) === "healthy";
-    return statusOk && pgvectorOk;
-  };
-
-  const formatDepStatus = (dep: string | HealthDependencyInfo): string =>
-    isDepHealthy(dep) ? "healthy" : safeString(typeof dep === "string" ? dep : dep?.status, "unhealthy");
-
-  const isReady =
-    (topStatus === "ready" || topStatus === "healthy" || topStatus === "ok") &&
-    depEntries.every(([, dep]) => isDepHealthy(dep));
-  const depCount = depEntries.length || 4;
-  const depTooltip = health
-    ? depEntries.map(([k, v]) => `${k}: ${formatDepStatus(v)}`).join(" | ")
-    : "Backend unreachable";
 
   const sidebarContent = (
     <div className="flex h-full flex-col">
       <div className="flex h-16 items-center justify-between border-b border-[#A79BFF]/12 px-5">
         <div className="flex items-center gap-3">
           <BrandMark />
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-base font-semibold tracking-tight text-white">MergeGuard</span>
-              <span className="rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-2 py-0.5 font-mono text-[11px] text-[#D8D0FF]">
-                v0.1
-              </span>
-            </div>
+          <div className="flex items-center gap-2">
+            <span className="text-base font-semibold tracking-tight text-white">MergeGuard</span>
+            <span className="rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-2 py-0.5 font-mono text-[11px] text-[#D8D0FF]">
+              v0.1
+            </span>
           </div>
         </div>
         <button
@@ -164,6 +165,7 @@ export function App() {
             <button
               key={item.id}
               type="button"
+              data-tour={item.tourId}
               onClick={() => {
                 setPage(item.id);
                 setMobileOpen(false);
@@ -195,25 +197,6 @@ export function App() {
           );
         })}
       </nav>
-
-      <div className="border-t border-[#A79BFF]/12 p-4">
-        <div
-          title={depTooltip}
-          className="flex items-center justify-between rounded-2xl border border-[#A79BFF]/15 bg-[#1E1940]/70 p-3.5 text-sm backdrop-blur-md"
-        >
-          <span className="flex items-center gap-2.5 font-medium text-[#EDE9FE]">
-            <span
-              className={`h-2.5 w-2.5 rounded-full ${
-                isReady
-                  ? "animate-pulse bg-emerald-400 shadow-[0_0_8px_#34D399]"
-                  : "bg-amber-400 shadow-[0_0_8px_#FBBF24]"
-              }`}
-            />
-            System {isReady ? "Ready" : "Degraded"}
-          </span>
-          <span className="font-mono text-xs text-[#A7A0C8]">{depCount} deps</span>
-        </div>
-      </div>
     </div>
   );
 
@@ -221,58 +204,91 @@ export function App() {
     <ErrorBoundary scopeLabel="MergeGuard Application">
       <div className="midnight-canvas flex min-h-screen text-[15px] leading-relaxed text-[#EDE9FE]">
         <FullPagePreloader visible={booting} />
+        <ProductTour
+          open={tourOpen}
+          booting={booting}
+          onOpen={handleOpenTour}
+          onClose={handleCloseTour}
+          onSelectTab={setPage}
+        />
 
-      {/* Desktop Left Rail */}
-      <aside className="hidden w-[264px] shrink-0 border-r border-[#A79BFF]/12 bg-[#14102E]/70 backdrop-blur-xl lg:block">
-        {sidebarContent}
-      </aside>
+        {/* Desktop Left Rail */}
+        <aside className="hidden w-[264px] shrink-0 border-r border-[#A79BFF]/12 bg-[#14102E]/70 backdrop-blur-xl lg:block">
+          {sidebarContent}
+        </aside>
 
-      {/* Mobile Drawer */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-40 flex lg:hidden">
-          <div className="w-[272px] border-r border-[#A79BFF]/15 bg-[#14102E]/95 backdrop-blur-xl">
-            {sidebarContent}
-          </div>
-          <div
-            className="flex-1 bg-black/60 backdrop-blur-sm"
-            onClick={() => setMobileOpen(false)}
-          />
-        </div>
-      )}
-
-      {/* Main Content */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-[#A79BFF]/10 bg-[#130F2A]/60 px-6 backdrop-blur-xl">
-          <div className="flex items-center gap-3.5">
-            <button
-              type="button"
-              onClick={() => setMobileOpen(true)}
-              className="rounded-xl border border-[#A79BFF]/20 bg-[#231D47]/70 p-2 text-[#D8D0FF] lg:hidden"
-            >
-              <Menu className="h-5 w-5" />
-            </button>
-            <div>
-              <h1 className="text-xl font-semibold tracking-tight text-white">
-                {currentNav.label}
-              </h1>
-              <p className="hidden text-sm text-[#A7A0C8] sm:block">{currentNav.subtitle}</p>
+        {/* Mobile Drawer */}
+        {mobileOpen && (
+          <div className="fixed inset-0 z-40 flex lg:hidden">
+            <div className="w-[272px] border-r border-[#A79BFF]/15 bg-[#14102E]/95 backdrop-blur-xl">
+              {sidebarContent}
             </div>
+            <div
+              className="flex-1 bg-black/60 backdrop-blur-sm"
+              onClick={() => setMobileOpen(false)}
+            />
           </div>
+        )}
 
-          <DynamicModelSelector selectedTier={selectedTier} onTierChange={setSelectedTier} />
-        </header>
+        {/* Main Content */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-[#A79BFF]/10 bg-[#130F2A]/60 px-6 backdrop-blur-xl">
+            <div className="flex items-center gap-3.5">
+              <button
+                type="button"
+                onClick={() => setMobileOpen(true)}
+                className="rounded-xl border border-[#A79BFF]/20 bg-[#231D47]/70 p-2 text-[#D8D0FF] lg:hidden"
+              >
+                <Menu className="h-5 w-5" />
+              </button>
+              <div>
+                <h1 className="text-xl font-semibold tracking-tight text-white">
+                  {currentNav.label}
+                </h1>
+                <p className="hidden text-sm text-[#A7A0C8] sm:block">{currentNav.subtitle}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setTourOpen(true)}
+                className="inline-flex items-center gap-2 rounded-full border border-[#A79BFF]/20 bg-[#231D47]/70 px-3.5 py-2 text-sm font-medium text-[#D8D0FF] backdrop-blur-md transition hover:border-[#8B6CFF]/60 hover:text-white active:scale-[0.98]"
+              >
+                <Compass className="h-4 w-4 text-[#A78BFA]" />
+                <span className="hidden sm:inline">Guided Tour</span>
+              </button>
+              <div data-tour="model-selector">
+                <DynamicModelSelector selectedTier={selectedTier} onTierChange={setSelectedTier} />
+              </div>
+            </div>
+          </header>
 
           <main className="mx-auto w-full max-w-[1480px] flex-1 p-6">
             <ErrorBoundary key={page} scopeLabel={currentNav.label}>
               {page === "workspace" && (
                 <ReviewWorkspace
                   selectedTier={selectedTier}
+                  prefill={workspacePrefill}
+                  onClearPrefill={() => setWorkspacePrefill(null)}
                   onNavigateToHitl={() => setPage("hitl")}
                 />
               )}
               {page === "hitl" && <HitlQueue />}
               {page === "prompts" && <PromptLab />}
               {page === "dashboards" && <Dashboards />}
+              {page === "auto-agents" && (
+                <AutoAgents onNavigateToHitl={() => setPage("hitl")} />
+              )}
+              {page === "docs" && (
+                <Documentation
+                  onReplayTour={() => setTourOpen(true)}
+                  onTryInWorkspace={(repoUrl, prNumber) => {
+                    setWorkspacePrefill({ repoUrl, prNumber });
+                    setPage("workspace");
+                  }}
+                />
+              )}
             </ErrorBoundary>
           </main>
         </div>

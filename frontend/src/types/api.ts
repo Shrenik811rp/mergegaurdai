@@ -112,6 +112,13 @@ export interface ToolCallTraceEntry {
   latency_ms: number;
 }
 
+export interface RevisionHistoryEntry {
+  revision: number;
+  trigger: string;
+  feedback: string;
+  patch_preview: string;
+}
+
 export interface ReviewDetailResponse {
   review: ReviewSummary;
   hitl_items: Array<{
@@ -125,6 +132,8 @@ export interface ReviewDetailResponse {
     pr_payload?: {
       title?: string;
       diff_text?: string;
+      source?: string;
+      fallback_reason?: string | null;
       files?: Array<{ filename: string; status: string; additions: number }>;
     };
   } | null;
@@ -137,6 +146,11 @@ export interface ReviewDetailResponse {
     patch_validation_passed?: boolean;
     patch_retry_count?: number;
     patch_validation_errors?: string[];
+    revision_count?: number;
+    revision_history?: RevisionHistoryEntry[];
+    diff_source?: string;
+    fallback_reason?: string | null;
+    trigger_source?: string;
     hallucination_flags?: number;
     hallucination_reasons?: string[];
     telemetry?: Record<string, unknown>;
@@ -229,26 +243,67 @@ export interface HitlDetailResponse {
     total_findings: number;
     hallucination_flags: number;
   };
+  verified_findings?: VerifiedFinding[];
+  hallucination_flags?: number;
+  hallucination_reasons?: string[];
+  proposed_patch?: string;
+  patch_validation_passed?: boolean;
+  tool_call_trace?: ToolCallTraceEntry[];
+  revision_count?: number;
+  revision_history?: RevisionHistoryEntry[];
+  diff_source?: string;
+  fallback_reason?: string | null;
+  trigger_source?: string;
   pr_diff: {
     pr_payload?: {
       title?: string;
       diff_text?: string;
+      source?: string;
+      fallback_reason?: string | null;
     };
   } | null;
   agent_trace: {
+    verified_findings?: VerifiedFinding[];
     hallucination_reasons?: string[];
+    proposed_patch?: string;
+    patch_validation_passed?: boolean;
+    tool_call_trace?: ToolCallTraceEntry[];
+    revision_count?: number;
+    revision_history?: RevisionHistoryEntry[];
+    diff_source?: string;
+    fallback_reason?: string | null;
     action_result?: Record<string, unknown>;
   } | null;
 }
 
 export interface HitlDecisionResponse {
-  hitl_item_id: string;
-  review_id: string;
-  thread_id: string;
-  decision: "approved" | "rejected";
-  approval_token: string;
+  hitl_item_id?: string;
+  review_id?: string;
+  thread_id?: string;
+  decision: "approved" | "rejected" | "revise";
+  approval_token?: string;
   review_status: string;
-  action_result: Record<string, unknown>;
+  action_result?: Record<string, unknown>;
+  hitl_item?: HitlDetailResponse["hitl_item"];
+  verified_findings?: VerifiedFinding[];
+  proposed_patch?: string;
+  revision_count?: number;
+}
+
+export interface WebhookRecentRun {
+  review_id: string;
+  repo_url: string;
+  pr_number: number;
+  status: string;
+  trigger_source: string;
+  total_findings: number;
+  hallucination_flags: number;
+  created_at: string;
+}
+
+export interface WebhookRecentResponse {
+  count: number;
+  runs: WebhookRecentRun[];
 }
 
 export interface PromptSummary {

@@ -66,6 +66,51 @@ diff --git a/backend/app/routes.py b/backend/app/routes.py
 """
 
 
+_GITHUB_PULL_RE = re.compile(
+    r"^(?:https?://github\.com/)?([^/]+/[^/]+)/pull/(\d+)(?:/.*)?$"
+)
+_GITHUB_COMMIT_RE = re.compile(
+    r"^(?:https?://github\.com/)?([^/]+/[^/]+)/commit/([0-9a-fA-F]{7,40})(?:/.*)?$"
+)
+
+
+def parse_github_target(repo_url: str, pr_number: int | None = None) -> dict[str, Any]:
+    """Parse sample://, /pull/<num>, /commit/<sha>, GitHub URL, or owner/repo."""
+    cleaned = repo_url.strip().rstrip("/")
+    if cleaned.startswith("sample://"):
+        owner_repo = _parse_owner_repo(cleaned)
+        return {
+            "kind": "sample",
+            "owner_repo": owner_repo,
+            "pr_number": pr_number if pr_number is not None and pr_number > 0 else 42,
+            "commit_sha": None,
+        }
+
+    if pull_match := _GITHUB_PULL_RE.match(cleaned):
+        return {
+            "kind": "pull",
+            "owner_repo": pull_match.group(1),
+            "pr_number": int(pull_match.group(2)),
+            "commit_sha": None,
+        }
+
+    if commit_match := _GITHUB_COMMIT_RE.match(cleaned):
+        return {
+            "kind": "commit",
+            "owner_repo": commit_match.group(1),
+            "pr_number": pr_number if pr_number is not None and pr_number > 0 else 0,
+            "commit_sha": commit_match.group(2),
+        }
+
+    owner_repo = _parse_owner_repo(cleaned)
+    return {
+        "kind": "pull",
+        "owner_repo": owner_repo,
+        "pr_number": pr_number if pr_number is not None and pr_number > 0 else 1,
+        "commit_sha": None,
+    }
+
+
 def _parse_owner_repo(repo_url: str) -> str:
     cleaned = repo_url.strip().rstrip("/")
     for prefix in ("sample://", "https://github.com/", "http://github.com/"):
@@ -78,7 +123,11 @@ def _parse_owner_repo(repo_url: str) -> str:
     return cleaned or "mergeguard/sample-repo"
 
 
-def _sample_pr_payload(owner_repo: str, pr_number: int) -> dict[str, Any]:
+def _sample_pr_payload(
+    owner_repo: str,
+    pr_number: int,
+    fallback_reason: str | None = None,
+) -> dict[str, Any]:
     return {
         "repo": owner_repo,
         "pr_number": pr_number,
@@ -87,6 +136,7 @@ def _sample_pr_payload(owner_repo: str, pr_number: int) -> dict[str, Any]:
         "base_branch": "main",
         "head_branch": f"feat/pr-{pr_number}",
         "source": "sample_fallback",
+        "fallback_reason": fallback_reason,
         "cache_hit": False,
         "files": [
             {"filename": "backend/app/auth.py", "status": "modified", "additions": 3},
@@ -98,25 +148,33 @@ def _sample_pr_payload(owner_repo: str, pr_number: int) -> dict[str, Any]:
 
 async def github_fetch_pr(
     repo_url: str,
-    pr_number: int,
+    pr_number: int = 1,
     use_sample_fallback: bool = True,
 ) -> dict[str, Any]:
-    """Fetch PR metadata and diff from GitHub REST API with Redis caching and sample fallback."""
+    """Fetch PR or commit metadata and diff from GitHub REST API with Redis cache & fallback."""
     settings = get_settings()
-    owner_repo = _parse_owner_repo(repo_url)
+    target = parse_github_target(repo_url, pr_number)
+    owner_repo = str(target["owner_repo"])
+    resolved_pr = int(target["pr_number"])
+    commit_sha = target["commit_sha"]
+
     cache = RedisCache(
         namespace="github_pr",
         default_ttl_sec=settings.github_pr_cache_ttl_sec,
     )
-    cache_key = f"{owner_repo}#{pr_number}"
+    cache_key = (
+        f"{owner_repo}@commit/{commit_sha}"
+        if commit_sha
+        else f"{owner_repo}#{resolved_pr}"
+    )
 
     cached = await cache.get_json(cache_key)
     if isinstance(cached, dict):
         cached["cache_hit"] = True
         return cached
 
-    if repo_url.strip().startswith("sample://"):
-        payload = _sample_pr_payload(owner_repo, pr_number)
+    if target["kind"] == "sample":
+        payload = _sample_pr_payload(owner_repo, resolved_pr, fallback_reason="sample_uri")
         await cache.set_json(cache_key, payload)
         return payload
 
@@ -127,49 +185,92 @@ async def github_fetch_pr(
     base = settings.github_api_base_url.rstrip("/")
     try:
         async with httpx.AsyncClient(timeout=settings.github_api_timeout_sec) as client:
-            pr_resp = await client.get(
-                f"{base}/repos/{owner_repo}/pulls/{pr_number}", headers=headers
-            )
-            pr_resp.raise_for_status()
-            pr_data: dict[str, Any] = pr_resp.json()
+            if commit_sha:
+                c_resp = await client.get(
+                    f"{base}/repos/{owner_repo}/commits/{commit_sha}", headers=headers
+                )
+                c_resp.raise_for_status()
+                c_data: dict[str, Any] = c_resp.json()
 
-            diff_headers = {**headers, "Accept": "application/vnd.github.v3.diff"}
-            diff_resp = await client.get(
-                f"{base}/repos/{owner_repo}/pulls/{pr_number}", headers=diff_headers
-            )
-            diff_resp.raise_for_status()
+                diff_headers = {**headers, "Accept": "application/vnd.github.v3.diff"}
+                diff_resp = await client.get(
+                    f"{base}/repos/{owner_repo}/commits/{commit_sha}", headers=diff_headers
+                )
+                diff_resp.raise_for_status()
 
-            files_resp = await client.get(
-                f"{base}/repos/{owner_repo}/pulls/{pr_number}/files", headers=headers
-            )
-            files_resp.raise_for_status()
-            files_data: list[dict[str, Any]] = files_resp.json()
-
-        payload = {
-            "repo": owner_repo,
-            "pr_number": pr_number,
-            "title": str(pr_data.get("title", "")),
-            "author": str((pr_data.get("user") or {}).get("login", "unknown")),
-            "base_branch": str((pr_data.get("base") or {}).get("ref", "main")),
-            "head_branch": str((pr_data.get("head") or {}).get("ref", "")),
-            "source": "github_live",
-            "cache_hit": False,
-            "files": [
-                {
-                    "filename": str(f.get("filename", "")),
-                    "status": str(f.get("status", "modified")),
-                    "additions": int(f.get("additions", 0)),
+                commit_msg = str((c_data.get("commit") or {}).get("message", "")).splitlines()[0]
+                files_data: list[dict[str, Any]] = list(c_data.get("files") or [])
+                payload = {
+                    "repo": owner_repo,
+                    "pr_number": resolved_pr,
+                    "commit_sha": commit_sha,
+                    "title": f"Commit {commit_sha[:7]}: {commit_msg}",
+                    "author": str(
+                        ((c_data.get("author") or {}).get("login"))
+                        or ((c_data.get("commit") or {}).get("author") or {}).get("name")
+                        or "unknown"
+                    ),
+                    "base_branch": "HEAD~1",
+                    "head_branch": commit_sha[:7],
+                    "source": "github_api",
+                    "fallback_reason": None,
+                    "cache_hit": False,
+                    "files": [
+                        {
+                            "filename": str(f.get("filename", "")),
+                            "status": str(f.get("status", "modified")),
+                            "additions": int(f.get("additions", 0)),
+                        }
+                        for f in files_data
+                    ],
+                    "diff_text": diff_resp.text,
                 }
-                for f in files_data
-            ],
-            "diff_text": diff_resp.text,
-        }
+            else:
+                pr_resp = await client.get(
+                    f"{base}/repos/{owner_repo}/pulls/{resolved_pr}", headers=headers
+                )
+                pr_resp.raise_for_status()
+                pr_data: dict[str, Any] = pr_resp.json()
+
+                diff_headers = {**headers, "Accept": "application/vnd.github.v3.diff"}
+                diff_resp = await client.get(
+                    f"{base}/repos/{owner_repo}/pulls/{resolved_pr}", headers=diff_headers
+                )
+                diff_resp.raise_for_status()
+
+                files_resp = await client.get(
+                    f"{base}/repos/{owner_repo}/pulls/{resolved_pr}/files", headers=headers
+                )
+                files_resp.raise_for_status()
+                files_data = files_resp.json()
+
+                payload = {
+                    "repo": owner_repo,
+                    "pr_number": resolved_pr,
+                    "title": str(pr_data.get("title", "")),
+                    "author": str((pr_data.get("user") or {}).get("login", "unknown")),
+                    "base_branch": str((pr_data.get("base") or {}).get("ref", "main")),
+                    "head_branch": str((pr_data.get("head") or {}).get("ref", "")),
+                    "source": "github_api",
+                    "fallback_reason": None,
+                    "cache_hit": False,
+                    "files": [
+                        {
+                            "filename": str(f.get("filename", "")),
+                            "status": str(f.get("status", "modified")),
+                            "additions": int(f.get("additions", 0)),
+                        }
+                        for f in files_data
+                    ],
+                    "diff_text": diff_resp.text,
+                }
         await cache.set_json(cache_key, payload)
         return payload
-    except Exception:
+    except Exception as exc:
+        reason = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
         if not use_sample_fallback:
-            raise
-        payload = _sample_pr_payload(owner_repo, pr_number)
+            raise RuntimeError(f"GitHub fetch failed for {owner_repo}: {reason}") from exc
+        payload = _sample_pr_payload(owner_repo, resolved_pr, fallback_reason=reason)
         await cache.set_json(cache_key, payload)
         return payload
 

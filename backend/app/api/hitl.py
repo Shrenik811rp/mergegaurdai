@@ -25,9 +25,9 @@ router = APIRouter(prefix="/api/v1/hitl", tags=["hitl"])
 
 
 class HitlDecisionRequest(BaseModel):
-    """Human decision payload to approve or reject a paused review."""
+    """Human decision payload to approve, reject, or request AI revision."""
 
-    decision: Literal["approved", "rejected"]
+    decision: Literal["approved", "rejected", "revise"]
     reviewer_note: str = ""
 
 
@@ -145,6 +145,7 @@ async def get_hitl_item_detail(item_id: str) -> dict[str, Any]:
     if trace_doc:
         trace_doc["_id"] = str(trace_doc["_id"])
 
+    trace = trace_doc or {}
     return {
         "hitl_item": {
             "hitl_item_id": str(hitl.id),
@@ -162,6 +163,19 @@ async def get_hitl_item_detail(item_id: str) -> dict[str, Any]:
             "total_findings": review.total_findings if review else 0,
             "hallucination_flags": review.hallucination_flags if review else 0,
         },
+        "verified_findings": trace.get("verified_findings", []),
+        "hallucination_flags": trace.get(
+            "hallucination_flags", review.hallucination_flags if review else 0
+        ),
+        "hallucination_reasons": trace.get("hallucination_reasons", []),
+        "proposed_patch": trace.get("proposed_patch", ""),
+        "patch_validation_passed": trace.get("patch_validation_passed", True),
+        "tool_call_trace": trace.get("tool_call_trace", []),
+        "revision_count": trace.get("revision_count", 0),
+        "revision_history": trace.get("revision_history", []),
+        "diff_source": trace.get("diff_source", "github_api"),
+        "fallback_reason": trace.get("fallback_reason"),
+        "trigger_source": trace.get("trigger_source", "manual"),
         "pr_diff": diff_doc,
         "agent_trace": trace_doc,
     }
@@ -173,7 +187,13 @@ async def decide_hitl_item(
     req: HitlDecisionRequest,
     llm_router: LLMRouter = Depends(get_llm_router),  # noqa: B008
 ) -> dict[str, Any]:
-    """Approve or reject a pending HITL item and resume the paused LangGraph thread."""
+    """Approve, reject, or request AI revision for a pending HITL item."""
+    if req.decision == "revise" and not req.reviewer_note.strip():
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="reviewer_note is required when requesting AI revision ('revise')",
+        )
+
     try:
         item_uuid = uuid.UUID(item_id)
     except ValueError as exc:
@@ -197,6 +217,14 @@ async def decide_hitl_item(
             Command(resume={"decision": req.decision, "reviewer_note": req.reviewer_note}),
             config={"configurable": {"thread_id": thread_id}},
         )
+
+    if req.decision == "revise":
+        detail = await get_hitl_item_detail(item_id)
+        return {
+            **detail,
+            "decision": "revise",
+            "review_status": "paused_for_human",
+        }
 
     return {
         "hitl_item_id": item_id,

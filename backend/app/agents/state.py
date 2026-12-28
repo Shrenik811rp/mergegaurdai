@@ -13,9 +13,13 @@ class ReviewState(TypedDict, total=False):
     pr_number: int
     model_tier: str
     use_sample_fallback: bool
+    trigger_source: str
+    local_diff_text: str | None
 
     # Intermediate artifacts
     pr_payload: dict[str, Any]
+    diff_source: str
+    fallback_reason: str | None
     mongo_diff_id: str
     rag_citations: list[dict[str, Any]]
     static_findings: list[dict[str, Any]]
@@ -29,6 +33,9 @@ class ReviewState(TypedDict, total=False):
     patch_validation_passed: bool
     patch_retry_count: int
     patch_validation_errors: list[str]
+    revision_count: int
+    human_feedback: str
+    revision_history: list[dict[str, Any]]
     resolved_model_id: str
     telemetry: dict[str, Any]
     node_trace: list[str]

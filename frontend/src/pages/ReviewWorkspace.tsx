@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Plus,
   Upload,
+  RotateCcw,
 } from "lucide-react";
 import { apiClient } from "../api/client";
 import { CubeLoader } from "../components/CubeLoader";
@@ -29,6 +30,8 @@ import type {
 
 interface ReviewWorkspaceProps {
   selectedTier: CapabilityTier;
+  prefill?: { repoUrl: string; prNumber: string } | null;
+  onClearPrefill?: () => void;
   onNavigateToHitl: () => void;
 }
 
@@ -49,6 +52,28 @@ const STARTER_PROMPTS = [
   "What non-root Docker user is required?",
 ];
 
+const EXAMPLE_PRESETS = [
+  {
+    label: "Sample Security PR (#42)",
+    repoUrl: "sample://mergeguard/demo",
+    prNumber: "42",
+    fallback: true,
+  },
+  {
+    label: "FastAPI Real PR (#17048)",
+    repoUrl: "https://github.com/fastapi/fastapi/pull/17048",
+    prNumber: "17048",
+    fallback: false,
+  },
+  {
+    label: "MergeGuard Commit Diff",
+    repoUrl:
+      "https://github.com/Shrenik811rp/mergegaurdai/commit/552e27d0212983cbe69879b54cb7b82149292746",
+    prNumber: "",
+    fallback: false,
+  },
+];
+
 function severityBadge(severity: unknown) {
   const s = safeLower(severity, "medium");
   if (s === "critical" || s === "high") {
@@ -60,22 +85,53 @@ function severityBadge(severity: unknown) {
   return "border-[#A79BFF]/25 bg-[#2E2758]/80 text-[#D8D0FF]";
 }
 
-export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorkspaceProps) {
+function renderDiffSourceBadge(source: unknown, reason: unknown) {
+  const src = safeLower(source, "github_api");
+  const reasonText = safeString(reason);
+  if (src === "local_watcher") {
+    return (
+      <span className="rounded-full border border-[#8B6CFF]/40 bg-[#7C5CFF]/20 px-3 py-0.5 text-xs font-semibold text-[#D8D0FF]">
+        Local Watcher Diff
+      </span>
+    );
+  }
+  if (src === "sample_fallback") {
+    return (
+      <span className="rounded-full border border-amber-400/30 bg-amber-500/15 px-3 py-0.5 text-xs font-semibold text-amber-200">
+        Demo Fallback Diff{reasonText ? ` — ${reasonText}` : ""}
+      </span>
+    );
+  }
+  return (
+    <span className="rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-0.5 text-xs font-semibold text-emerald-200">
+      Live GitHub Diff
+    </span>
+  );
+}
+
+export function ReviewWorkspace({
+  selectedTier,
+  prefill,
+  onClearPrefill,
+  onNavigateToHitl,
+}: ReviewWorkspaceProps) {
   const [repoUrl, setRepoUrl] = useState("sample://mergeguard/demo");
-  const [prNumber, setPrNumber] = useState(42);
+  const [prNumberStr, setPrNumberStr] = useState("42");
+  const [allowFallback, setAllowFallback] = useState(true);
   const [running, setRunning] = useState(false);
   const [reviewId, setReviewId] = useState<string | null>(null);
   const [completedNodes, setCompletedNodes] = useState<string[]>([]);
+  const [nodeSummaries, setNodeSummaries] = useState<Record<string, string>>({});
   const [streamStatus, setStreamStatus] = useState<string>("idle");
   const [reviewDetail, setReviewDetail] = useState<ReviewDetailResponse | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [copiedPatch, setCopiedPatch] = useState(false);
   const [toolTraceOpen, setToolTraceOpen] = useState(false);
+  const [reviseNote, setReviseNote] = useState("");
   const [hitlSubmitting, setHitlSubmitting] = useState(false);
   const [hitlFeedback, setHitlFeedback] = useState<string | null>(null);
 
-  // RAG Q&A + Document Ingestion state
   const [ragQuery, setRagQuery] = useState(STARTER_PROMPTS[0]);
   const [ragLoading, setRagLoading] = useState(false);
   const [ragResult, setRagResult] = useState<RAGQueryResponse | null>(null);
@@ -103,25 +159,50 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
     void refreshDocCount();
   }, [refreshDocCount]);
 
-  const handleLoadSample = () => {
-    setRepoUrl("sample://mergeguard/demo");
-    setPrNumber(42);
-  };
+  const handleRepoUrlChange = useCallback((nextUrl: string) => {
+    setRepoUrl(nextUrl);
+    const trimmed = nextUrl.trim();
+    const pullMatch = trimmed.match(/\/pull\/(\d+)/);
+    const commitMatch = trimmed.match(/\/commit\/([0-9a-fA-F]{7,40})/);
+    if (pullMatch) {
+      setPrNumberStr(pullMatch[1]);
+      setAllowFallback(false);
+    } else if (commitMatch) {
+      setPrNumberStr("");
+      setAllowFallback(false);
+    } else if (trimmed.startsWith("sample://")) {
+      setAllowFallback(true);
+    } else if (trimmed.startsWith("http")) {
+      setAllowFallback(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!prefill) return;
+    setRepoUrl(prefill.repoUrl);
+    setPrNumberStr(prefill.prNumber);
+    setAllowFallback(prefill.repoUrl.startsWith("sample://"));
+    onClearPrefill?.();
+  }, [prefill, onClearPrefill]);
+
+  const isCommitUrl = /\/commit\/[0-9a-fA-F]{7,40}/.test(repoUrl.trim());
 
   const handleStartReview = async () => {
     setRunning(true);
     setReviewError(null);
     setHitlFeedback(null);
     setCompletedNodes([]);
+    setNodeSummaries({});
     setReviewDetail(null);
     setStreamStatus("starting");
 
+    const parsedPr = prNumberStr.trim() ? Number.parseInt(prNumberStr.trim(), 10) : 0;
     try {
       const started = await apiClient.startReview({
-        repo_url: repoUrl,
-        pr_number: prNumber,
+        repo_url: repoUrl.trim(),
+        pr_number: Number.isFinite(parsedPr) && parsedPr >= 0 ? parsedPr : 1,
         model_tier: selectedTier,
-        use_sample_fallback: true,
+        use_sample_fallback: allowFallback,
       });
       setReviewId(started.review_id);
       setStreamStatus("streaming");
@@ -129,11 +210,13 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
       const es = new EventSource(apiClient.reviewStreamUrl(started.review_id));
 
       es.addEventListener("node_update", (ev: MessageEvent) => {
-        const parsed = JSON.parse(ev.data) as { node?: string };
+        const parsed = JSON.parse(ev.data) as { node?: string; summary?: string };
         if (parsed.node) {
-          setCompletedNodes((prev) =>
-            prev.includes(parsed.node!) ? prev : [...prev, parsed.node!]
-          );
+          const nodeName = parsed.node;
+          setCompletedNodes((prev) => (prev.includes(nodeName) ? prev : [...prev, nodeName]));
+          if (parsed.summary) {
+            setNodeSummaries((prev) => ({ ...prev, [nodeName]: parsed.summary! }));
+          }
         }
       });
 
@@ -163,7 +246,7 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
               message = parsed.error;
             }
           } catch {
-            // Keep default message if payload is not JSON
+            // Keep default message
           }
         }
         setReviewError(message);
@@ -198,23 +281,41 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
     }
   };
 
-  const handleWorkspaceHitlDecision = async (decision: "approved" | "rejected") => {
-    const pendingItem = reviewDetail?.hitl_items.find((h) => h.status === "pending");
+  const handleWorkspaceHitlDecision = async (decision: "approved" | "rejected" | "revise") => {
+    const pendingItem = safeArray(reviewDetail?.hitl_items).find(
+      (h) => safeLower(h?.status) === "pending"
+    );
     if (!pendingItem || !reviewId) return;
+    if (decision === "revise" && !reviseNote.trim()) {
+      setReviewError("Please enter a critique/instruction before asking the AI to revise.");
+      return;
+    }
     setHitlSubmitting(true);
     setHitlFeedback(null);
+    setReviewError(null);
     try {
+      const noteToSend =
+        decision === "revise"
+          ? reviseNote.trim()
+          : `Submitted from Review Workspace (${decision})`;
       const res = await apiClient.submitHitlDecision(
         pendingItem.hitl_item_id,
         decision,
-        `Submitted from Review Workspace (${decision})`
+        noteToSend
       );
-      setHitlFeedback(
-        `PR review ${res.decision} (${res.review_status})${
-          res.approval_token ? ` · token ${res.approval_token.slice(0, 12)}...` : ""
-        }`
-      );
-      setStreamStatus(res.review_status);
+      if (decision === "revise") {
+        setReviseNote("");
+        setHitlFeedback(
+          `AI revised the patch (Revision #${res.revision_count ?? 1}) and re-verified it.`
+        );
+      } else {
+        setHitlFeedback(
+          `PR review ${res.decision} (${res.review_status})${
+            res.approval_token ? ` · token ${res.approval_token.slice(0, 12)}...` : ""
+          }`
+        );
+        setStreamStatus(res.review_status);
+      }
       const updated = await apiClient.getReviewDetail(reviewId);
       setReviewDetail(updated);
     } catch (err) {
@@ -225,7 +326,7 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
   };
 
   const handleRagQuery = async (queryText?: string) => {
-    const q = (queryText ?? ragQuery).trim();
+    const q = safeString(queryText ?? ragQuery).trim();
     if (!q) return;
     setRagQuery(q);
     setRagLoading(true);
@@ -282,9 +383,19 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
 
   const verifiedFindings = safeArray(reviewDetail?.agent_trace?.verified_findings);
   const toolCallTrace = safeArray(reviewDetail?.agent_trace?.tool_call_trace);
+  const strippedReasons = safeArray(reviewDetail?.agent_trace?.hallucination_reasons);
   const proposedPatch = safeString(reviewDetail?.agent_trace?.proposed_patch);
   const patchPassed = Boolean(reviewDetail?.agent_trace?.patch_validation_passed);
   const patchRetries = Number(reviewDetail?.agent_trace?.patch_retry_count ?? 0);
+  const revisionCount = Number(reviewDetail?.agent_trace?.revision_count ?? 0);
+  const diffSource =
+    reviewDetail?.agent_trace?.diff_source ??
+    reviewDetail?.pr_diff?.pr_payload?.source ??
+    "github_api";
+  const fallbackReason =
+    reviewDetail?.agent_trace?.fallback_reason ??
+    reviewDetail?.pr_diff?.pr_payload?.fallback_reason ??
+    null;
   const pendingHitl = safeArray(reviewDetail?.hitl_items).find(
     (h) => safeLower(h?.status) === "pending"
   );
@@ -294,51 +405,50 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
   return (
     <div className="space-y-6">
       {/* Top PR Launcher */}
-      <section className="glass-panel p-5">
+      <section className="glass-panel space-y-4 p-5" data-tour="pr-input">
         <div className="flex flex-wrap items-end gap-4">
           <div className="min-w-[260px] flex-1">
             <label
               htmlFor="pr-repo-url"
               className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]"
             >
-              GitHub Repository URL
+              GitHub PR / Commit URL or Repo
             </label>
             <input
               id="pr-repo-url"
               name="repo_url"
               type="text"
               value={repoUrl}
-              onChange={(e) => setRepoUrl(e.target.value)}
+              onChange={(e) => handleRepoUrlChange(e.target.value)}
+              placeholder="https://github.com/owner/repo/pull/123 or sample://mergeguard/demo"
               className="glass-input w-full font-mono text-[15px]"
             />
           </div>
-          <div className="w-28">
+          <div className="w-32">
             <label
               htmlFor="pr-number"
               className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]"
             >
-              PR #
+              {isCommitUrl ? "PR # (Optional)" : "PR #"}
             </label>
             <input
               id="pr-number"
               name="pr_number"
-              type="number"
-              min={1}
-              value={prNumber}
-              onChange={(e) => setPrNumber(Number(e.target.value) || 1)}
-              className="glass-input tabular-nums w-full font-mono text-[15px]"
+              type="text"
+              inputMode="numeric"
+              disabled={isCommitUrl}
+              value={prNumberStr}
+              onChange={(e) => {
+                const digitsOnly = e.target.value.replace(/[^0-9]/g, "");
+                setPrNumberStr(digitsOnly);
+              }}
+              placeholder={isCommitUrl ? "N/A (commit)" : "e.g. 42"}
+              className="glass-input tabular-nums w-full font-mono text-[15px] disabled:opacity-50"
             />
           </div>
           <button
             type="button"
-            onClick={handleLoadSample}
-            className="inline-flex items-center gap-2 rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-4 py-2.5 text-sm font-medium text-[#D8D0FF] transition duration-150 hover:border-[#8B6CFF]/50 hover:text-white active:scale-[0.98]"
-          >
-            <Sparkles className="h-4 w-4 text-[#A78BFA]" />
-            Load Sample PR (#42)
-          </button>
-          <button
-            type="button"
+            data-tour="run-review"
             onClick={handleStartReview}
             disabled={running}
             className="inline-flex items-center gap-2 rounded-full bg-[#7C5CFF] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_0_20px_rgba(124,92,255,0.45)] transition duration-150 hover:bg-[#8B6CFF] active:scale-[0.98] disabled:opacity-50"
@@ -348,8 +458,42 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
           </button>
         </div>
 
+        {/* Example Presets + Demo Fallback Toggle */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
+              Examples:
+            </span>
+            {EXAMPLE_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  setRepoUrl(preset.repoUrl);
+                  setPrNumberStr(preset.prNumber);
+                  setAllowFallback(preset.fallback);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-3 py-1 text-xs font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white"
+              >
+                <Sparkles className="h-3 w-3 text-[#A78BFA]" />
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#C4BCE8]">
+            <input
+              type="checkbox"
+              checked={allowFallback}
+              onChange={(e) => setAllowFallback(e.target.checked)}
+              className="h-4 w-4 accent-[#7C5CFF]"
+            />
+            Allow demo fallback if GitHub rate-limits
+          </label>
+        </div>
+
         {reviewError && (
-          <div className="mt-4 flex items-start gap-3 rounded-2xl border border-rose-400/35 bg-rose-500/15 px-4 py-3.5 text-sm text-rose-100 backdrop-blur-md">
+          <div className="flex items-start gap-3 rounded-2xl border border-rose-400/35 bg-rose-500/15 px-4 py-3.5 text-sm text-rose-100 backdrop-blur-md">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
             <div>
               <div className="font-semibold text-rose-200">Pipeline Error</div>
@@ -360,21 +504,24 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
       </section>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        {/* Left Pane: Live Pipeline Progress */}
-        <section className="glass-panel p-6">
+        {/* Left Pane: Glass-Box Live Pipeline Progress */}
+        <section className="glass-panel p-6" data-tour="pipeline-feed">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-white">LangGraph Execution Pipeline</h2>
+              <h2 className="text-lg font-semibold text-white">
+                Glass-Box LangGraph Pipeline
+              </h2>
               <p className="mt-0.5 font-mono text-sm text-[#A7A0C8]">
                 {reviewId ? `run:${reviewId.slice(0, 8)} · ${streamStatus}` : "Awaiting trigger"}
               </p>
             </div>
             {reviewDetail && (
-              <div className="tabular-nums flex items-center gap-2 text-sm">
-                <span className="rounded-full border border-emerald-400/25 bg-emerald-500/15 px-3.5 py-1 font-medium text-emerald-200">
+              <div className="tabular-nums flex flex-wrap items-center gap-2 text-xs">
+                {renderDiffSourceBadge(diffSource, fallbackReason)}
+                <span className="rounded-full border border-emerald-400/25 bg-emerald-500/15 px-3 py-1 font-medium text-emerald-200">
                   {reviewDetail.review.total_findings} verified
                 </span>
-                <span className="rounded-full border border-amber-400/25 bg-amber-500/15 px-3.5 py-1 font-medium text-amber-200">
+                <span className="rounded-full border border-amber-400/25 bg-amber-500/15 px-3 py-1 font-medium text-amber-200">
                   {reviewDetail.review.hallucination_flags} stripped
                 </span>
               </div>
@@ -388,52 +535,60 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
               sublabel={`Routing via ${selectedTier}`}
             />
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {WORKFLOW_STEPS.map((step, idx) => {
                 const done = completedNodes.includes(step.id);
                 const isNext = running && !done && idx === completedNodes.length;
                 const isReadyForReview =
                   step.id === "hitl_approval_gate" && streamStatus === "paused_for_human";
+                const stepSummary = nodeSummaries[step.id];
 
                 return (
                   <div
                     key={step.id}
-                    className={`flex items-center justify-between rounded-2xl px-4 py-3.5 ${
+                    className={`rounded-2xl px-4 py-3 ${
                       isNext || isReadyForReview ? "glass-card-active" : "glass-card"
                     }`}
                   >
-                    <div className="flex items-center gap-3.5">
-                      {done && !isReadyForReview ? (
-                        <span className="h-3 w-3 rounded-full bg-[#8B6CFF] shadow-[0_0_8px_#8B6CFF]" />
-                      ) : isNext || isReadyForReview ? (
-                        <span className="h-3 w-3 animate-pulse rounded-full border-2 border-[#A78BFA]" />
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-3">
+                        {done && !isReadyForReview ? (
+                          <span className="h-3 w-3 shrink-0 rounded-full bg-[#8B6CFF] shadow-[0_0_8px_#8B6CFF]" />
+                        ) : isNext || isReadyForReview ? (
+                          <span className="h-3 w-3 shrink-0 animate-pulse rounded-full border-2 border-[#A78BFA]" />
+                        ) : (
+                          <span className="h-3 w-3 shrink-0 rounded-full border-2 border-[#5B5285]" />
+                        )}
+                        <span className="text-[15px] font-medium text-[#F5F3FF]">{step.label}</span>
+                        {step.id === "validate_fix_patch" && patchRetries > 0 && (
+                          <span className="rounded-full border border-amber-400/30 bg-amber-500/15 px-2.5 py-0.5 font-mono text-xs text-amber-200">
+                            {patchRetries} retry
+                          </span>
+                        )}
+                      </div>
+
+                      {isReadyForReview ? (
+                        <span className="rounded-full bg-[#7C5CFF] px-3.5 py-1 text-xs font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]">
+                          Ready for Review
+                        </span>
+                      ) : isNext ? (
+                        <span className="rounded-full bg-[#7C5CFF] px-3.5 py-1 text-xs font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]">
+                          Running
+                        </span>
+                      ) : done ? (
+                        <span className="rounded-full border border-[#A79BFF]/15 bg-[#2E2758]/80 px-3.5 py-1 text-xs font-medium text-[#D8D0FF]">
+                          Completed
+                        </span>
                       ) : (
-                        <span className="h-3 w-3 rounded-full border-2 border-[#5B5285]" />
-                      )}
-                      <span className="text-[15px] font-medium text-[#F5F3FF]">{step.label}</span>
-                      {step.id === "validate_fix_patch" && patchRetries > 0 && (
-                        <span className="rounded-full border border-amber-400/30 bg-amber-500/15 px-2.5 py-0.5 font-mono text-xs text-amber-200">
-                          {patchRetries} retry
+                        <span className="rounded-full border border-[#A79BFF]/12 bg-[#241E46]/70 px-3.5 py-1 text-xs font-medium text-[#A7A0C8]">
+                          Queued
                         </span>
                       )}
                     </div>
-
-                    {isReadyForReview ? (
-                      <span className="rounded-full bg-[#7C5CFF] px-4 py-1 text-xs font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]">
-                        Ready for Review
-                      </span>
-                    ) : isNext ? (
-                      <span className="rounded-full bg-[#7C5CFF] px-4 py-1 text-xs font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]">
-                        Running
-                      </span>
-                    ) : done ? (
-                      <span className="rounded-full border border-[#A79BFF]/15 bg-[#2E2758]/80 px-4 py-1 text-xs font-medium text-[#D8D0FF]">
-                        Completed
-                      </span>
-                    ) : (
-                      <span className="rounded-full border border-[#A79BFF]/12 bg-[#241E46]/70 px-4 py-1 text-xs font-medium text-[#A7A0C8]">
-                        Queued
-                      </span>
+                    {stepSummary && (
+                      <div className="mt-1.5 pl-6 font-mono text-xs text-[#C4BCE8]">
+                        {stepSummary}
+                      </div>
                     )}
                   </div>
                 );
@@ -445,7 +600,7 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
             <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#8B6CFF]/40 bg-[#342B68]/70 p-4 shadow-[0_0_24px_rgba(124,92,255,0.18)]">
               <div className="flex items-center gap-3 text-[15px] text-[#EDE9FE]">
                 <ShieldAlert className="h-5 w-5 shrink-0 text-[#A78BFA]" />
-                <span>Paused at HITL approval gate. Inspect findings or approve below.</span>
+                <span>Paused at HITL gate. Approve, reject, or ask AI to revise below.</span>
               </div>
               <button
                 type="button"
@@ -479,7 +634,7 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
         </section>
 
         {/* Right Pane: Cited Technical Docs RAG + Interactive Ingestion */}
-        <section className="glass-panel p-6">
+        <section className="glass-panel p-6" data-tour="rag-panel">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7C5CFF]/20 text-[#A78BFA]">
@@ -702,6 +857,7 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
                       reviewDetail.agent_trace?.resolved_model_id ||
                       selectedTier}
                   </span>
+                  {revisionCount > 0 ? ` · Revision #${revisionCount}` : ""}
                 </p>
               </div>
             </div>
@@ -739,9 +895,43 @@ export function ReviewWorkspace({ selectedTier, onNavigateToHitl }: ReviewWorksp
             </div>
           </div>
 
+          {pendingHitl && (
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#A79BFF]/15 bg-[#161233]/75 p-4">
+              <input
+                type="text"
+                value={reviseNote}
+                onChange={(e) => setReviseNote(e.target.value)}
+                placeholder="Oppose or instruct AI to revise (e.g., Fix only the security issue, keep signatures)..."
+                className="glass-input min-w-[260px] flex-1 text-sm"
+              />
+              <button
+                type="button"
+                disabled={hitlSubmitting}
+                onClick={() => void handleWorkspaceHitlDecision("revise")}
+                className="inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-500/15 px-4 py-2.5 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/25 active:scale-[0.98] disabled:opacity-50"
+              >
+                <RotateCcw className="h-4 w-4" />
+                Oppose & Ask AI to Revise
+              </button>
+            </div>
+          )}
+
           {hitlFeedback && (
             <div className="rounded-xl border border-[#8B6CFF]/40 bg-[#7C5CFF]/15 px-4 py-3 text-sm text-[#EDE9FE]">
               {hitlFeedback}
+            </div>
+          )}
+
+          {strippedReasons.length > 0 && (
+            <div className="rounded-2xl border border-amber-400/25 bg-amber-500/10 p-4 text-sm text-amber-100">
+              <div className="font-semibold text-amber-200">
+                Hallucination Guard Stripped {strippedReasons.length} Item(s)
+              </div>
+              <ul className="mt-1.5 list-disc space-y-1 pl-5 font-mono text-xs text-amber-100/90">
+                {strippedReasons.map((reason, idx) => (
+                  <li key={idx}>{safeString(reason)}</li>
+                ))}
+              </ul>
             </div>
           )}
 

@@ -1,13 +1,17 @@
 """Unit tests for cloud deployment configs, DB URL normalization, and Git tracking."""
 
 import asyncio
+import hashlib
+import hmac
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import httpx
 import yaml
 
+from app.api.webhooks import verify_github_signature
 from app.core.config import Settings
 from app.core.logging import format_exception_for_log, redact_secrets
 from app.services.llm_router import LLMCompletionRequest, LLMMessage, LLMRouter
@@ -15,6 +19,11 @@ from app.services.model_discovery import DiscoveredModel
 from app.services.model_registry import ModelRegistryService
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from mcp_server.tools import parse_github_target  # noqa: E402
+from scripts.watch_local import compute_diff_hash  # noqa: E402
 
 
 def test_neon_postgres_url_normalization() -> None:
@@ -128,3 +137,44 @@ async def test_gemini_uses_header_not_query_key_and_redacts_timeout_logs() -> No
         redact_secrets("https://example.test/v1/models?key=SECRET123&alt=json")
         == "https://example.test/v1/models?key=REDACTED&alt=json"
     )
+
+
+def test_parse_github_target_variants() -> None:
+    """Verify parse_github_target handles /pull/, /commit/, owner/repo, and sample://."""
+    pull = parse_github_target("https://github.com/fastapi/fastapi/pull/17048")
+    assert pull["kind"] == "pull"
+    assert pull["owner_repo"] == "fastapi/fastapi"
+    assert pull["pr_number"] == 17048
+
+    commit = parse_github_target(
+        "https://github.com/Shrenik811rp/mergegaurdai/commit/552e27d0212983cbe69879b54cb7b82149292746"
+    )
+    assert commit["kind"] == "commit"
+    assert commit["owner_repo"] == "Shrenik811rp/mergegaurdai"
+    assert commit["commit_sha"] == "552e27d0212983cbe69879b54cb7b82149292746"
+
+    short = parse_github_target("octocat/hello-world", 7)
+    assert short["kind"] == "pull"
+    assert short["owner_repo"] == "octocat/hello-world"
+    assert short["pr_number"] == 7
+
+    sample = parse_github_target("sample://mergeguard/demo")
+    assert sample["kind"] == "sample"
+    assert sample["pr_number"] == 42
+
+
+def test_webhook_hmac_and_watch_local_dedup() -> None:
+    """Verify HMAC-SHA256 webhook verification and watch_local diff hash deduplication."""
+    secret = "whsec_test_secret_123"
+    body = b'{"action":"opened","number":1}'
+    good_sig = "sha256=" + hmac.new(secret.encode("utf-8"), body, hashlib.sha256).hexdigest()
+
+    assert verify_github_signature(secret, body, good_sig) is True
+    assert verify_github_signature(secret, body, "sha256=deadbeef") is False
+    assert verify_github_signature(secret, body, None) is False
+
+    h1 = compute_diff_hash("diff --git a/a.py b/a.py\n+x = 1\n")
+    h2 = compute_diff_hash("diff --git a/a.py b/a.py\n+x = 1\n")
+    h3 = compute_diff_hash("diff --git a/a.py b/a.py\n+x = 2\n")
+    assert h1 == h2
+    assert h1 != h3

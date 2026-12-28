@@ -71,7 +71,10 @@ export function Dashboards() {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="inline-flex rounded-full border border-[#A79BFF]/15 bg-[#191438]/80 p-1.5 backdrop-blur-md">
+        <div
+          data-tour="dashboards-tabs"
+          className="inline-flex rounded-full border border-[#A79BFF]/15 bg-[#191438]/80 p-1.5 backdrop-blur-md"
+        >
           <button
             type="button"
             onClick={() => setTab("bi")}

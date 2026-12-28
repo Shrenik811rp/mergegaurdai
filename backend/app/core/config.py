@@ -120,6 +120,7 @@ class Settings(BaseSettings):
     github_api_base_url: str = "https://api.github.com"
     github_api_timeout_sec: float = 15.0
     github_pr_cache_ttl_sec: int = 900
+    github_webhook_secret: str = ""
     mcp_server_host: str = "0.0.0.0"
     mcp_server_port: int = 8001
 
