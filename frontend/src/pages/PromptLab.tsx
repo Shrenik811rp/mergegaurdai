@@ -107,8 +107,8 @@ export function PromptLab() {
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-4">
-      <div className="glass-panel space-y-3 p-4">
-        <div className="px-2 py-1 text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
+      <div className="surface-panel space-y-2.5 p-4">
+        <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#667085]">
           Templates ({prompts.length})
         </div>
         {loadingList ? (
@@ -121,27 +121,35 @@ export function PromptLab() {
                 key={`${p.name}-${p.version}`}
                 type="button"
                 onClick={() => setSelectedName(p.name)}
-                className={`w-full rounded-2xl p-4 text-left ${
-                  active ? "glass-card-active" : "glass-card"
+                className={`relative w-full overflow-hidden rounded-lg p-3.5 text-left transition ${
+                  active ? "glass-card-active" : "surface-card"
                 }`}
               >
+                {active && (
+                  <span
+                    className="absolute bottom-2.5 left-0 top-2.5 w-[2px] rounded-full bg-[#2EE59D]"
+                    aria-hidden="true"
+                  />
+                )}
                 <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 text-[15px] font-medium text-[#F5F3FF]">
-                    <FileCode2 className="h-4 w-4 text-[#A78BFA]" />
+                  <span className="flex items-center gap-2 text-sm font-medium text-[#F3F5F8]">
+                    <FileCode2
+                      className={`h-4 w-4 ${active ? "text-[#38BDF8]" : "text-[#667085]"}`}
+                    />
                     {p.name}
                   </span>
-                  <span className="rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-2.5 py-0.5 font-mono text-xs text-[#D8D0FF]">
+                  <span className="rounded-md border border-white/[0.08] bg-[#090B10] px-2 py-0.5 font-mono text-[11px] text-[#98A2B3]">
                     v{p.version}
                   </span>
                 </div>
-                <div className="mt-2 font-mono text-xs text-[#A7A0C8]">{p.default_tier}</div>
+                <div className="mt-1.5 font-mono text-xs text-[#667085]">{p.default_tier}</div>
               </button>
             );
           })
         )}
       </div>
 
-      <div className="glass-panel space-y-5 p-6 lg:col-span-3">
+      <div className="surface-panel space-y-5 p-6 lg:col-span-3">
         {!spec ? (
           <CubeLoader size="md" label="Loading prompt specification..." />
         ) : (
@@ -151,13 +159,13 @@ export function PromptLab() {
               data-tour="prompt-lab-toolbar"
             >
               <div>
-                <h2 className="text-lg font-semibold text-white">
+                <h2 className="text-lg font-semibold tracking-tight text-[#F3F5F8]">
                   {spec.name}{" "}
-                  <span className="ml-1 rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-3 py-0.5 font-mono text-xs text-[#D8D0FF]">
+                  <span className="ml-1 rounded-md border border-white/[0.1] bg-[#121620] px-2.5 py-0.5 font-mono text-xs text-[#98A2B3]">
                     v{spec.version}
                   </span>
                 </h2>
-                <p className="mt-1 text-sm text-[#A7A0C8]">{spec.description}</p>
+                <p className="mt-1 text-sm text-[#98A2B3]">{spec.description}</p>
               </div>
               <div className="flex items-center gap-3">
                 <select
@@ -165,7 +173,7 @@ export function PromptLab() {
                   onChange={(e) =>
                     setSpec({ ...spec, default_tier: e.target.value as CapabilityTier })
                   }
-                  className="glass-input rounded-full px-4 py-2 font-mono text-sm"
+                  className="glass-input rounded-lg px-3.5 py-2 font-mono text-sm"
                 >
                   <option value="tier:lightweight">tier:lightweight</option>
                   <option value="tier:balanced">tier:balanced</option>
@@ -174,7 +182,7 @@ export function PromptLab() {
                 <button
                   type="button"
                   onClick={handleSave}
-                  className="inline-flex items-center gap-2 rounded-full bg-[#7C5CFF] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)] transition hover:bg-[#8B6CFF] active:scale-[0.98]"
+                  className="btn-primary inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm"
                 >
                   <Save className="h-4 w-4" />
                   Save Version
@@ -186,7 +194,7 @@ export function PromptLab() {
               {spec.required_variables.map((v) => (
                 <span
                   key={v}
-                  className="rounded-full border border-[#A79BFF]/20 bg-[#241E46]/75 px-3 py-1 font-mono text-xs text-[#D8D0FF]"
+                  className="rounded-md border border-[#38BDF8]/25 bg-[#38BDF8]/10 px-2.5 py-1 font-mono text-xs text-[#7DD3FC]"
                 >
                   {`{{ ${v} }}`}
                 </span>
@@ -195,49 +203,49 @@ export function PromptLab() {
 
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
               <div>
-                <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
+                <label className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-[#667085]">
                   System Prompt
                 </label>
                 <textarea
                   rows={7}
                   value={spec.system_prompt}
                   onChange={(e) => setSpec({ ...spec, system_prompt: e.target.value })}
-                  className="glass-input w-full rounded-xl font-mono text-sm leading-6"
+                  className="glass-input w-full rounded-lg font-mono text-sm leading-6"
                 />
               </div>
               <div>
-                <label className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
+                <label className="mb-2 block text-[11px] font-semibold uppercase tracking-wider text-[#667085]">
                   User Jinja2 Template
                 </label>
                 <textarea
                   rows={7}
                   value={spec.user_template}
                   onChange={(e) => setSpec({ ...spec, user_template: e.target.value })}
-                  className="glass-input w-full rounded-xl font-mono text-sm leading-6"
+                  className="glass-input w-full rounded-lg font-mono text-sm leading-6"
                 />
               </div>
             </div>
 
-            <div className="border-t border-[#A79BFF]/12 pt-5">
+            <div className="border-t border-white/[0.07] pt-5">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                <label className="text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
+                <label className="text-[11px] font-semibold uppercase tracking-wider text-[#667085]">
                   Test Render Variables (JSON)
                 </label>
                 <div className="flex flex-wrap items-center gap-3">
                   <button
                     type="button"
                     onClick={handleFillExamples}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-[#A79BFF]/20 bg-[#241E46]/80 px-3.5 py-1.5 text-xs font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white"
+                    className="btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs"
                   >
-                    <Sparkles className="h-3.5 w-3.5 text-[#A78BFA]" />
+                    <Sparkles className="h-3.5 w-3.5 text-[#38BDF8]" />
                     Fill Example Variables
                   </button>
-                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#D8D0FF]">
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#98A2B3]">
                     <input
                       type="checkbox"
                       checked={executeLlm}
                       onChange={(e) => setExecuteLlm(e.target.checked)}
-                      className="h-4 w-4 accent-[#7C5CFF]"
+                      className="h-4 w-4 accent-[#2EE59D]"
                     />
                     Run Live LLM
                   </label>
@@ -245,9 +253,9 @@ export function PromptLab() {
                     type="button"
                     onClick={handleRender}
                     disabled={rendering}
-                    className="inline-flex items-center gap-2 rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-4 py-2 text-sm font-semibold text-white transition hover:border-[#8B6CFF]/60 hover:bg-[#3A3170] active:scale-[0.98] disabled:opacity-50"
+                    className="btn-accent-outline inline-flex items-center gap-2 rounded-lg px-4 py-1.5 text-sm disabled:opacity-50"
                   >
-                    <Play className="h-4 w-4 text-[#A78BFA]" />
+                    <Play className="h-4 w-4" />
                     Test Render
                   </button>
                 </div>
@@ -256,17 +264,17 @@ export function PromptLab() {
                 rows={4}
                 value={varsJson}
                 onChange={(e) => setVarsJson(e.target.value)}
-                className="glass-input w-full rounded-xl font-mono text-sm leading-6"
+                className="glass-input w-full rounded-lg font-mono text-sm leading-6"
               />
             </div>
 
             {statusMsg && (
-              <div className="rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-4 py-3 text-sm text-emerald-200">
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
                 {statusMsg}
               </div>
             )}
             {errorMsg && (
-              <div className="rounded-xl border border-rose-400/30 bg-rose-500/15 px-4 py-3 text-sm text-rose-200">
+              <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
                 {errorMsg}
               </div>
             )}
@@ -283,27 +291,27 @@ export function PromptLab() {
             ) : (
               rendered && (
                 <div className="space-y-4">
-                  <div className="space-y-2 rounded-xl border border-[#8B6CFF]/35 bg-[#14102E]/90 p-5 text-sm">
-                    <div className="text-xs font-semibold uppercase tracking-wider text-[#A78BFA]">
+                  <div className="space-y-2 rounded-lg border border-white/[0.1] bg-[#090B10] p-5 text-sm">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#38BDF8]">
                       Rendered Prompt Preview
                     </div>
-                    <pre className="whitespace-pre-wrap font-mono text-[13.5px] leading-6 text-[#F5F3FF]">
+                    <pre className="whitespace-pre-wrap font-mono text-[13px] leading-6 text-[#F3F5F8]">
                       {rendered.rendered_user}
                     </pre>
                   </div>
                   {rendered.llm_output && (
-                    <div className="space-y-2 rounded-xl border border-emerald-400/30 bg-[#0B091C]/90 p-5 text-sm">
+                    <div className="space-y-2 rounded-lg border border-emerald-500/30 bg-[#090B10] p-5 text-sm">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-[#2EE59D]">
                           Live LLM Output
                         </span>
                         {rendered.telemetry && (
-                          <span className="font-mono text-xs text-[#A7A0C8]">
+                          <span className="font-mono text-xs text-[#667085]">
                             {JSON.stringify(rendered.telemetry)}
                           </span>
                         )}
                       </div>
-                      <pre className="whitespace-pre-wrap font-mono text-[13.5px] leading-6 text-emerald-200">
+                      <pre className="whitespace-pre-wrap font-mono text-[13px] leading-6 text-emerald-300">
                         {rendered.llm_output}
                       </pre>
                     </div>

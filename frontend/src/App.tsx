@@ -78,12 +78,18 @@ const NAV_ITEMS: Array<{
 
 function BrandMark() {
   return (
-    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#7C5CFF] to-[#5C8DF6] shadow-[0_0_20px_rgba(124,92,255,0.4)]">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#2EE59D]/40 bg-[#0F1219] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="mg-brand-grad" x1="0" y1="0" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stopColor="#2EE59D" />
+            <stop offset="100%" stopColor="#38BDF8" />
+          </linearGradient>
+        </defs>
         <path
           d="M7 16.5V7.5L12 12.5L17 7.5V16.5"
-          stroke="#FFFFFF"
-          strokeWidth="2.1"
+          stroke="url(#mg-brand-grad)"
+          strokeWidth="2.2"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
@@ -135,12 +141,14 @@ export function App() {
 
   const sidebarContent = (
     <div className="flex h-full flex-col">
-      <div className="flex h-16 items-center justify-between border-b border-[#A79BFF]/12 px-5">
-        <div className="flex items-center gap-3">
+      <div className="flex h-14 items-center justify-between border-b border-white/[0.07] px-4">
+        <div className="flex items-center gap-2.5">
           <BrandMark />
           <div className="flex items-center gap-2">
-            <span className="text-base font-semibold tracking-tight text-white">MergeGuard</span>
-            <span className="rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-2 py-0.5 font-mono text-[11px] text-[#D8D0FF]">
+            <span className="text-[15px] font-semibold tracking-tight text-[#F3F5F8]">
+              MergeGuard
+            </span>
+            <span className="rounded-md border border-white/[0.08] bg-white/[0.05] px-1.5 py-0.5 font-mono text-[11px] text-[#98A2B3]">
               v0.1
             </span>
           </div>
@@ -148,14 +156,14 @@ export function App() {
         <button
           type="button"
           onClick={() => setMobileOpen(false)}
-          className="rounded-lg p-1.5 text-[#A7A0C8] hover:bg-white/5 hover:text-white lg:hidden"
+          className="rounded-lg p-1.5 text-[#98A2B3] hover:bg-white/[0.04] hover:text-[#F3F5F8] lg:hidden"
         >
-          <X className="h-5 w-5" />
+          <X className="h-4 w-4" />
         </button>
       </div>
 
-      <nav className="flex-1 space-y-2 p-4">
-        <div className="px-3 pb-1 text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]/70">
+      <nav className="flex-1 space-y-1 p-3">
+        <div className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#667085]">
           Platform
         </div>
         {NAV_ITEMS.map((item) => {
@@ -170,27 +178,24 @@ export function App() {
                 setPage(item.id);
                 setMobileOpen(false);
               }}
-              className={`group flex w-full items-center justify-between rounded-xl px-4 py-3 text-[15px] font-medium transition-all duration-150 ${
+              className={`group relative flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-150 ${
                 active
-                  ? "bg-[#7C5CFF] text-white shadow-[0_0_20px_rgba(124,92,255,0.4)]"
-                  : "text-[#C4BCE8] hover:bg-[#241E46]/70 hover:text-white"
+                  ? "border border-white/[0.09] bg-white/[0.07] text-[#F3F5F8]"
+                  : "border border-transparent text-[#98A2B3] hover:bg-white/[0.04] hover:text-[#F3F5F8]"
               }`}
             >
-              <span className="flex items-center gap-3">
+              {active && (
+                <span className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-full bg-gradient-to-b from-[#2EE59D] to-[#38BDF8]" />
+              )}
+              <span className="flex items-center gap-2.5">
                 <Icon
-                  className={`h-4.5 w-4.5 ${
-                    active ? "text-white" : "text-[#8B82B8] group-hover:text-[#D8D0FF]"
+                  className={`h-4 w-4 ${
+                    active ? "text-[#2EE59D]" : "text-[#667085] group-hover:text-[#98A2B3]"
                   }`}
                 />
                 {item.label}
               </span>
-              <kbd
-                className={`rounded-md px-2 py-0.5 font-mono text-xs ${
-                  active
-                    ? "bg-white/15 text-white"
-                    : "border border-[#A79BFF]/15 bg-[#1B1638]/80 text-[#A7A0C8]"
-                }`}
-              >
+              <kbd className="rounded border border-white/[0.08] bg-[#090B10] px-1.5 py-0.5 font-mono text-[11px] text-[#667085]">
                 {item.shortcut}
               </kbd>
             </button>
@@ -202,7 +207,7 @@ export function App() {
 
   return (
     <ErrorBoundary scopeLabel="MergeGuard Application">
-      <div className="midnight-canvas flex min-h-screen text-[15px] leading-relaxed text-[#EDE9FE]">
+      <div className="obsidian-canvas flex min-h-screen text-[14.5px] leading-relaxed text-[#F3F5F8]">
         <FullPagePreloader visible={booting} />
         <ProductTour
           open={tourOpen}
@@ -213,18 +218,18 @@ export function App() {
         />
 
         {/* Desktop Left Rail */}
-        <aside className="hidden w-[264px] shrink-0 border-r border-[#A79BFF]/12 bg-[#14102E]/70 backdrop-blur-xl lg:block">
+        <aside className="hidden w-[248px] shrink-0 border-r border-white/[0.07] bg-[#0B0D13] lg:block">
           {sidebarContent}
         </aside>
 
         {/* Mobile Drawer */}
         {mobileOpen && (
           <div className="fixed inset-0 z-40 flex lg:hidden">
-            <div className="w-[272px] border-r border-[#A79BFF]/15 bg-[#14102E]/95 backdrop-blur-xl">
+            <div className="w-[260px] border-r border-white/[0.08] bg-[#0B0D13]">
               {sidebarContent}
             </div>
             <div
-              className="flex-1 bg-black/60 backdrop-blur-sm"
+              className="flex-1 bg-black/70"
               onClick={() => setMobileOpen(false)}
             />
           </div>
@@ -232,30 +237,30 @@ export function App() {
 
         {/* Main Content */}
         <div className="flex min-w-0 flex-1 flex-col">
-          <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-3 border-b border-[#A79BFF]/10 bg-[#130F2A]/60 px-6 backdrop-blur-xl">
-            <div className="flex items-center gap-3.5">
-              <button
-                type="button"
-                onClick={() => setMobileOpen(true)}
-                className="rounded-xl border border-[#A79BFF]/20 bg-[#231D47]/70 p-2 text-[#D8D0FF] lg:hidden"
-              >
-                <Menu className="h-5 w-5" />
-              </button>
-              <div>
-                <h1 className="text-xl font-semibold tracking-tight text-white">
-                  {currentNav.label}
-                </h1>
-                <p className="hidden text-sm text-[#A7A0C8] sm:block">{currentNav.subtitle}</p>
-              </div>
-            </div>
-
+          <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-3 border-b border-white/[0.07] bg-[#0B0D13]/90 px-5 backdrop-blur-md">
             <div className="flex items-center gap-3">
               <button
                 type="button"
-                onClick={() => setTourOpen(true)}
-                className="inline-flex items-center gap-2 rounded-full border border-[#A79BFF]/20 bg-[#231D47]/70 px-3.5 py-2 text-sm font-medium text-[#D8D0FF] backdrop-blur-md transition hover:border-[#8B6CFF]/60 hover:text-white active:scale-[0.98]"
+                onClick={() => setMobileOpen(true)}
+                className="rounded-lg border border-white/[0.1] bg-[#151924] p-1.5 text-[#98A2B3] hover:text-[#F3F5F8] lg:hidden"
               >
-                <Compass className="h-4 w-4 text-[#A78BFA]" />
+                <Menu className="h-4 w-4" />
+              </button>
+              <div>
+                <h1 className="text-[15px] font-semibold tracking-tight text-[#F3F5F8]">
+                  {currentNav.label}
+                </h1>
+                <p className="hidden text-xs text-[#667085] sm:block">{currentNav.subtitle}</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setTourOpen(true)}
+                className="btn-secondary px-3 py-1.5 text-xs"
+              >
+                <Compass className="h-3.5 w-3.5 text-[#38BDF8]" />
                 <span className="hidden sm:inline">Guided Tour</span>
               </button>
               <div data-tour="model-selector">

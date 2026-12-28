@@ -21,30 +21,24 @@ const CRITIQUE_CHIPS = [
   "Add explicit error handling for edge cases",
 ];
 
-function renderStatusPill(status: unknown, selected: boolean) {
+function renderStatusPill(status: unknown) {
   const s = safeLower(status);
   if (s === "pending") {
     return (
-      <span
-        className={`rounded-full px-3.5 py-1 text-xs font-semibold ${
-          selected
-            ? "bg-[#7C5CFF] text-white shadow-[0_0_16px_rgba(124,92,255,0.45)]"
-            : "border border-[#8B6CFF]/40 bg-[#7C5CFF]/20 text-[#D8D0FF]"
-        }`}
-      >
-        PR ready for review
+      <span className="rounded-md border border-amber-500/30 bg-[#1E1910] px-2 py-0.5 text-[11px] font-medium text-amber-300">
+        Pending
       </span>
     );
   }
   if (s === "approved") {
     return (
-      <span className="rounded-full border border-emerald-400/25 bg-emerald-500/15 px-3.5 py-1 text-xs font-medium text-emerald-200">
+      <span className="rounded-md border border-[#2EE59D]/30 bg-[#0F1E1A] px-2 py-0.5 text-[11px] font-medium text-[#2EE59D]">
         Approved
       </span>
     );
   }
   return (
-    <span className="rounded-full border border-rose-400/25 bg-rose-500/15 px-3.5 py-1 text-xs font-medium text-rose-200">
+    <span className="rounded-md border border-rose-500/25 bg-[#1F1216] px-2 py-0.5 text-[11px] font-medium text-rose-300">
       Rejected
     </span>
   );
@@ -55,20 +49,20 @@ function renderDiffBadge(source: unknown, reason: unknown) {
   const r = safeString(reason);
   if (s === "local_watcher") {
     return (
-      <span className="rounded-full border border-[#8B6CFF]/40 bg-[#7C5CFF]/20 px-3 py-0.5 text-xs font-semibold text-[#D8D0FF]">
+      <span className="rounded-md border border-[#38BDF8]/30 bg-[#0E1B24] px-2.5 py-0.5 text-xs font-medium text-[#7DD3FC]">
         Local Watcher Diff
       </span>
     );
   }
   if (s === "sample_fallback") {
     return (
-      <span className="rounded-full border border-amber-400/30 bg-amber-500/15 px-3 py-0.5 text-xs font-semibold text-amber-200">
+      <span className="rounded-md border border-amber-500/30 bg-[#1E1910] px-2.5 py-0.5 text-xs font-medium text-amber-300">
         Demo Fallback Diff{r ? ` — ${r}` : ""}
       </span>
     );
   }
   return (
-    <span className="rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-0.5 text-xs font-semibold text-emerald-200">
+    <span className="rounded-md border border-[#2EE59D]/30 bg-[#0F1E1A] px-2.5 py-0.5 text-xs font-medium text-[#2EE59D]">
       Live GitHub Diff
     </span>
   );
@@ -181,18 +175,18 @@ export function HitlQueue() {
     null;
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="inline-flex rounded-full border border-[#A79BFF]/15 bg-[#191438]/80 p-1.5 backdrop-blur-md">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#0B0D13] p-1">
           {(["all", "pending", "approved", "rejected"] as FilterTab[]).map((tab) => (
             <button
               key={tab}
               type="button"
               onClick={() => setFilter(tab)}
-              className={`rounded-full px-4 py-1.5 text-sm font-medium capitalize transition duration-150 ${
+              className={`rounded-md px-3.5 py-1.5 text-xs font-medium capitalize transition duration-150 ${
                 filter === tab
-                  ? "bg-[#7C5CFF] font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]"
-                  : "text-[#A7A0C8] hover:text-white"
+                  ? "border border-white/[0.1] bg-[#1A202E] font-semibold text-[#F3F5F8]"
+                  : "text-[#98A2B3] hover:text-[#F3F5F8]"
               }`}
             >
               {tab}
@@ -200,36 +194,36 @@ export function HitlQueue() {
           ))}
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           <a
             href={apiClient.auditExportUrl("json")}
             target="_blank"
             rel="noreferrer"
-            className="inline-flex items-center gap-2 rounded-full border border-[#A79BFF]/20 bg-[#231D47]/70 px-4 py-2 text-sm font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white"
+            className="btn-secondary px-3.5 py-1.5 text-xs"
           >
-            <Download className="h-4 w-4" />
+            <Download className="h-3.5 w-3.5" />
             Export JSON
           </a>
           <a
             href={apiClient.auditExportUrl("csv")}
-            className="inline-flex items-center gap-2 rounded-full border border-[#A79BFF]/20 bg-[#231D47]/70 px-4 py-2 text-sm font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white"
+            className="btn-secondary px-3.5 py-1.5 text-xs"
           >
-            <Download className="h-4 w-4" />
+            <Download className="h-3.5 w-3.5" />
             Export CSV
           </a>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         {/* Left Inbox List */}
-        <div className="glass-panel space-y-3 p-4" data-tour="hitl-inbox">
-          <div className="px-2 py-1 text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
+        <div className="surface-panel space-y-2 p-3.5" data-tour="hitl-inbox">
+          <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#667085]">
             Approval Inbox ({items.length})
           </div>
           {loadingQueue ? (
             <CubeLoader size="sm" label="Loading HITL queue..." />
           ) : items.length === 0 ? (
-            <p className="p-4 text-sm text-[#A7A0C8]">No HITL items match this filter.</p>
+            <p className="p-4 text-sm text-[#98A2B3]">No HITL items match this filter.</p>
           ) : (
             items.map((item) => {
               const selected = selectedId === item.hitl_item_id;
@@ -238,31 +232,25 @@ export function HitlQueue() {
                   key={item.hitl_item_id}
                   type="button"
                   onClick={() => setSelectedId(item.hitl_item_id)}
-                  className={`w-full rounded-2xl p-4 text-left ${
-                    selected ? "glass-card-active" : "glass-card"
+                  className={`relative w-full rounded-lg border p-3 text-left transition ${
+                    selected
+                      ? "border-white/[0.12] bg-white/[0.06]"
+                      : "border-white/[0.06] bg-[#0B0D13]/70 hover:border-white/[0.12] hover:bg-white/[0.03]"
                   }`}
                 >
+                  {selected && (
+                    <span className="absolute left-0 top-2 bottom-2 w-[2px] rounded-full bg-[#2EE59D]" />
+                  )}
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
-                      <span
-                        className={`h-3 w-3 rounded-full ${
-                          item.status === "pending"
-                            ? "border-2 border-[#A78BFA]"
-                            : item.status === "approved"
-                              ? "bg-[#8B6CFF] shadow-[0_0_8px_#8B6CFF]"
-                              : "border-2 border-rose-400"
-                        }`}
-                      />
-                      <span className="text-[15px] font-medium text-[#F5F3FF]">
-                        {item.pr_number > 0 ? `PR #${item.pr_number}` : "Local / Commit"}
-                      </span>
-                    </div>
-                    {renderStatusPill(item.status, selected)}
+                    <span className="text-sm font-semibold text-[#F3F5F8]">
+                      {item.pr_number > 0 ? `PR #${item.pr_number}` : "Local / Commit"}
+                    </span>
+                    {renderStatusPill(item.status)}
                   </div>
-                  <div className="mt-2 truncate font-mono text-sm text-[#C4BCE8]">
+                  <div className="mt-1.5 truncate font-mono text-xs text-[#98A2B3]">
                     {item.repo_url}
                   </div>
-                  <div className="tabular-nums mt-1.5 font-mono text-xs text-[#A7A0C8]">
+                  <div className="tabular-nums mt-1 font-mono text-[11px] text-[#667085]">
                     {item.total_findings} findings · {item.hallucination_flags} stripped
                   </div>
                 </button>
@@ -272,37 +260,37 @@ export function HitlQueue() {
         </div>
 
         {/* Right Detail + Inspection Tabs */}
-        <div className="glass-panel space-y-5 p-6 lg:col-span-2">
+        <div className="surface-panel space-y-4 p-5 lg:col-span-2">
           {loadingDetail ? (
             <CubeLoader size="md" label="Loading PR diff & audit context..." />
           ) : !detail ? (
-            <div className="py-16 text-center text-[15px] text-[#A7A0C8]">
+            <div className="py-16 text-center text-sm text-[#98A2B3]">
               Select an item from the approval inbox to inspect findings, patch, and diff.
             </div>
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="text-lg font-semibold text-white">
+                  <h3 className="text-[15px] font-semibold text-[#F3F5F8]">
                     {detail.review.repo_url}{" "}
                     {detail.review.pr_number > 0 ? `— PR #${detail.review.pr_number}` : ""}
                   </h3>
-                  <p className="mt-0.5 font-mono text-sm text-[#A7A0C8]">
+                  <p className="mt-0.5 font-mono text-xs text-[#667085]">
                     thread:{detail.hitl_item.thread_id} · status:{detail.hitl_item.status}
                   </p>
                 </div>
                 <div className="tabular-nums flex flex-wrap items-center gap-2 text-xs">
                   {renderDiffBadge(diffSource, fallbackReason)}
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/25 bg-emerald-500/15 px-3 py-1 font-medium text-emerald-200">
+                  <span className="inline-flex items-center gap-1 rounded-md border border-[#2EE59D]/30 bg-[#0F1E1A] px-2.5 py-0.5 font-medium text-[#2EE59D]">
                     <ShieldCheck className="h-3.5 w-3.5" />
                     {detail.review.total_findings} Verified
                   </span>
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/25 bg-amber-500/15 px-3 py-1 font-medium text-amber-200">
+                  <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/30 bg-[#1E1910] px-2.5 py-0.5 font-medium text-amber-300">
                     <AlertTriangle className="h-3.5 w-3.5" />
                     {detail.review.hallucination_flags} Stripped
                   </span>
                   {revisionCount > 0 && (
-                    <span className="rounded-full border border-[#8B6CFF]/40 bg-[#7C5CFF]/25 px-3 py-1 font-semibold text-[#EDE9FE]">
+                    <span className="rounded-md border border-[#38BDF8]/30 bg-[#0E1B24] px-2.5 py-0.5 font-semibold text-[#7DD3FC]">
                       Revision #{revisionCount}
                     </span>
                   )}
@@ -310,14 +298,14 @@ export function HitlQueue() {
               </div>
 
               {/* Inspection Tabs */}
-              <div className="inline-flex flex-wrap rounded-full border border-[#A79BFF]/15 bg-[#191438]/80 p-1">
+              <div className="inline-flex flex-wrap rounded-lg border border-white/[0.08] bg-[#0B0D13] p-1">
                 <button
                   type="button"
                   onClick={() => setDetailTab("findings")}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
                     detailTab === "findings"
-                      ? "bg-[#7C5CFF] font-semibold text-white"
-                      : "text-[#A7A0C8] hover:text-white"
+                      ? "border border-white/[0.1] bg-[#1A202E] font-semibold text-[#F3F5F8]"
+                      : "text-[#98A2B3] hover:text-[#F3F5F8]"
                   }`}
                 >
                   Findings & Guard ({verifiedFindings.length})
@@ -325,10 +313,10 @@ export function HitlQueue() {
                 <button
                   type="button"
                   onClick={() => setDetailTab("patch")}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
                     detailTab === "patch"
-                      ? "bg-[#7C5CFF] font-semibold text-white"
-                      : "text-[#A7A0C8] hover:text-white"
+                      ? "border border-white/[0.1] bg-[#1A202E] font-semibold text-[#F3F5F8]"
+                      : "text-[#98A2B3] hover:text-[#F3F5F8]"
                   }`}
                 >
                   Auto-Fix Patch
@@ -336,10 +324,10 @@ export function HitlQueue() {
                 <button
                   type="button"
                   onClick={() => setDetailTab("diff")}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
                     detailTab === "diff"
-                      ? "bg-[#7C5CFF] font-semibold text-white"
-                      : "text-[#A7A0C8] hover:text-white"
+                      ? "border border-white/[0.1] bg-[#1A202E] font-semibold text-[#F3F5F8]"
+                      : "text-[#98A2B3] hover:text-[#F3F5F8]"
                   }`}
                 >
                   Unified Diff
@@ -347,10 +335,10 @@ export function HitlQueue() {
                 <button
                   type="button"
                   onClick={() => setDetailTab("trace")}
-                  className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition ${
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
                     detailTab === "trace"
-                      ? "bg-[#7C5CFF] font-semibold text-white"
-                      : "text-[#A7A0C8] hover:text-white"
+                      ? "border border-white/[0.1] bg-[#1A202E] font-semibold text-[#F3F5F8]"
+                      : "text-[#98A2B3] hover:text-[#F3F5F8]"
                   }`}
                 >
                   Agent Trace ({toolTrace.length})
@@ -362,10 +350,10 @@ export function HitlQueue() {
               ) : (
                 <>
                   {detailTab === "findings" && (
-                    <div className="max-h-96 space-y-3 overflow-auto pr-1">
+                    <div className="max-h-96 space-y-2.5 overflow-auto pr-1">
                       {strippedReasons.length > 0 && (
-                        <div className="rounded-xl border border-amber-400/25 bg-amber-500/10 p-3.5 text-xs text-amber-100">
-                          <div className="font-semibold text-amber-200">
+                        <div className="rounded-lg border border-amber-500/25 bg-[#1E1910] p-3.5 text-xs text-amber-200">
+                          <div className="font-semibold text-amber-300">
                             Stripped Hallucinations ({strippedReasons.length})
                           </div>
                           <ul className="mt-1 list-disc space-y-0.5 pl-4 font-mono">
@@ -376,22 +364,22 @@ export function HitlQueue() {
                         </div>
                       )}
                       {verifiedFindings.length === 0 ? (
-                        <div className="glass-card p-4 text-sm text-[#A7A0C8]">
+                        <div className="surface-card p-4 text-sm text-[#98A2B3]">
                           No verified findings reported.
                         </div>
                       ) : (
                         verifiedFindings.map((f, idx) => (
-                          <div key={idx} className="glass-card space-y-2 p-4">
+                          <div key={idx} className="surface-card space-y-1.5 p-3.5">
                             <div className="flex flex-wrap items-center gap-2 text-xs">
-                              <span className="rounded-full border border-[#8B6CFF]/40 bg-[#7C5CFF]/20 px-2.5 py-0.5 font-semibold uppercase text-[#EDE9FE]">
+                              <span className="rounded border border-white/[0.1] bg-[#090B10] px-2 py-0.5 font-semibold uppercase text-[#38BDF8]">
                                 {safeString(f?.severity, "medium")}
                               </span>
-                              <span className="font-mono text-white">
+                              <span className="font-mono text-[#F3F5F8]">
                                 {safeString(f?.file ?? f?.file_path, "unknown")}:
                                 {String(f?.line ?? f?.line_number ?? 0)}
                               </span>
                             </div>
-                            <p className="text-sm text-[#EDE9FE]">
+                            <p className="text-sm text-[#F3F5F8]">
                               {safeString(f?.message ?? f?.description)}
                             </p>
                           </div>
@@ -401,32 +389,32 @@ export function HitlQueue() {
                   )}
 
                   {detailTab === "patch" && (
-                    <div className="space-y-3">
+                    <div className="space-y-2.5">
                       {patchPassed && (
-                        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-200">
+                        <span className="inline-flex items-center gap-1.5 rounded-md border border-[#2EE59D]/30 bg-[#0F1E1A] px-2.5 py-1 text-xs font-semibold text-[#2EE59D]">
                           <ShieldCheck className="h-3.5 w-3.5" />
                           Verified by AST & Security Guard
                         </span>
                       )}
-                      <pre className="max-h-80 overflow-auto rounded-xl border border-[#A79BFF]/15 bg-[#0B091C]/90 p-4 font-mono text-[13.5px] leading-6 text-emerald-200">
+                      <pre className="max-h-80 overflow-auto rounded-lg border border-white/[0.08] bg-[#090B10] p-4 font-mono text-[13px] leading-6 text-[#2EE59D]">
                         {proposedPatch || "No patch generated."}
                       </pre>
                     </div>
                   )}
 
                   {detailTab === "diff" && (
-                    <div className="max-h-96 overflow-auto rounded-xl border border-[#A79BFF]/15 bg-[#0B091C]/90 font-mono text-[13.5px] leading-6">
+                    <div className="max-h-96 overflow-auto rounded-lg border border-white/[0.08] bg-[#090B10] font-mono text-[13px] leading-6">
                       {diffLines.map((line, idx) => {
                         const cls = line.startsWith("+")
-                          ? "bg-emerald-500/[0.12] text-emerald-300"
+                          ? "bg-emerald-500/[0.10] text-emerald-300"
                           : line.startsWith("-")
-                            ? "bg-rose-500/[0.12] text-rose-300"
+                            ? "bg-rose-500/[0.10] text-rose-300"
                             : line.startsWith("@@")
-                              ? "bg-[#7C5CFF]/[0.14] text-[#C4B5FD]"
-                              : "text-[#A7A0C8]";
+                              ? "bg-sky-500/[0.08] text-sky-300"
+                              : "text-[#98A2B3]";
                         return (
                           <div key={idx} className={`flex whitespace-pre px-3 py-0.5 ${cls}`}>
-                            <span className="tabular-nums mr-4 w-9 shrink-0 select-none text-right text-[#5B5285]">
+                            <span className="tabular-nums mr-4 w-9 shrink-0 select-none text-right text-[#667085]">
                               {idx + 1}
                             </span>
                             <span>{line || " "}</span>
@@ -437,17 +425,19 @@ export function HitlQueue() {
                   )}
 
                   {detailTab === "trace" && (
-                    <div className="max-h-96 space-y-3 overflow-auto">
+                    <div className="max-h-96 space-y-2.5 overflow-auto">
                       {toolTrace.map((tc, i) => (
                         <div
                           key={i}
-                          className="rounded-xl border border-[#A79BFF]/12 bg-[#0B091C]/80 p-3 font-mono text-xs"
+                          className="rounded-lg border border-white/[0.07] bg-[#090B10] p-3 font-mono text-xs"
                         >
-                          <div className="flex justify-between text-[#C4B5FD]">
+                          <div className="flex justify-between text-[#7DD3FC]">
                             <span>{safeString(tc?.tool_name, "tool")}</span>
-                            <span>{Number(tc?.latency_ms ?? 0)} ms</span>
+                            <span className="text-[#667085]">
+                              {Number(tc?.latency_ms ?? 0)} ms
+                            </span>
                           </div>
-                          <div className="mt-1 truncate text-emerald-200/90">
+                          <div className="mt-1 truncate text-[#2EE59D]">
                             {safeString(tc?.result_summary)}
                           </div>
                         </div>
@@ -455,13 +445,13 @@ export function HitlQueue() {
                       {revisionHistory.map((rev, i) => (
                         <div
                           key={`rev-${i}`}
-                          className="rounded-xl border border-[#8B6CFF]/30 bg-[#161233]/80 p-3 text-xs text-[#D8D0FF]"
+                          className="rounded-lg border border-[#38BDF8]/25 bg-[#0E1B24] p-3 text-xs text-[#F3F5F8]"
                         >
                           <div className="font-semibold">
                             Revision #{rev.revision} ({rev.trigger})
                           </div>
                           {rev.feedback && (
-                            <div className="mt-1 text-[#A7A0C8]">Feedback: {rev.feedback}</div>
+                            <div className="mt-1 text-[#98A2B3]">Feedback: {rev.feedback}</div>
                           )}
                         </div>
                       ))}
@@ -472,16 +462,16 @@ export function HitlQueue() {
 
               {detail.hitl_item.status === "pending" && (
                 <div
-                  className="space-y-4 border-t border-[#A79BFF]/12 pt-5"
+                  className="space-y-3 border-t border-white/[0.07] pt-4"
                   data-tour="hitl-actions"
                 >
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-1.5">
                     {CRITIQUE_CHIPS.map((chip) => (
                       <button
                         key={chip}
                         type="button"
                         onClick={() => setNote(chip)}
-                        className="rounded-full border border-[#A79BFF]/15 bg-[#241E46]/70 px-3 py-1 text-xs text-[#D8D0FF] hover:border-[#8B6CFF]/60 hover:text-white"
+                        className="rounded-md border border-white/[0.08] bg-[#141822] px-2.5 py-1 text-xs text-[#98A2B3] hover:border-white/[0.18] hover:text-[#F3F5F8]"
                       >
                         {chip}
                       </button>
@@ -492,34 +482,34 @@ export function HitlQueue() {
                     value={note}
                     onChange={(e) => setNote(e.target.value)}
                     placeholder="Reviewer note or revision critique (required for Oppose & Ask AI to Revise)..."
-                    className="glass-input w-full text-[15px]"
+                    className="glass-input w-full text-sm"
                   />
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
                     <button
                       type="button"
                       disabled={submitting}
                       onClick={() => void handleDecision("approved")}
-                      className="inline-flex items-center gap-2 rounded-full bg-[#7C5CFF] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_0_20px_rgba(124,92,255,0.45)] transition hover:bg-[#8B6CFF] active:scale-[0.98] disabled:opacity-50"
+                      className="btn-primary"
                     >
-                      <Check className="h-4 w-4" />
+                      <Check className="h-3.5 w-3.5" />
                       Approve & Post
                     </button>
                     <button
                       type="button"
                       disabled={submitting}
                       onClick={() => void handleDecision("revise")}
-                      className="inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-500/15 px-5 py-2.5 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/25 active:scale-[0.98] disabled:opacity-50"
+                      className="btn-accent-outline"
                     >
-                      <RotateCcw className="h-4 w-4" />
+                      <RotateCcw className="h-3.5 w-3.5" />
                       Oppose & Ask AI to Revise
                     </button>
                     <button
                       type="button"
                       disabled={submitting}
                       onClick={() => void handleDecision("rejected")}
-                      className="inline-flex items-center gap-2 rounded-full border border-rose-400/30 bg-rose-500/20 px-5 py-2.5 text-sm font-semibold text-rose-200 transition hover:bg-rose-500/30 active:scale-[0.98] disabled:opacity-50"
+                      className="btn-danger"
                     >
-                      <X className="h-4 w-4" />
+                      <X className="h-3.5 w-3.5" />
                       Reject
                     </button>
                   </div>
@@ -527,7 +517,7 @@ export function HitlQueue() {
               )}
 
               {feedback && (
-                <div className="rounded-xl border border-[#8B6CFF]/40 bg-[#7C5CFF]/15 px-4 py-3 text-sm text-[#EDE9FE]">
+                <div className="rounded-lg border border-[#38BDF8]/30 bg-[#0E1B24] px-4 py-2.5 text-sm text-[#F3F5F8]">
                   {feedback}
                 </div>
               )}

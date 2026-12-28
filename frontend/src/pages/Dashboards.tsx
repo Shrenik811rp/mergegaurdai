@@ -22,23 +22,22 @@ type DashboardTab = "bi" | "ai" | "infra";
 
 function KpiCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
-    <div className="glass-panel p-6 transition duration-150 hover:border-[#A79BFF]/30">
-      <div className="text-sm font-medium text-[#A7A0C8]">{label}</div>
-      <div className="tabular-nums mt-2 text-3xl font-bold tracking-tight text-white">
+    <div className="surface-panel p-5 transition duration-150 hover:border-white/[0.14]">
+      <div className="text-xs font-medium uppercase tracking-wider text-[#667085]">{label}</div>
+      <div className="tabular-nums mt-2 text-3xl font-semibold tracking-tight text-[#F3F5F8]">
         {value}
       </div>
-      {sub && <div className="tabular-nums mt-1.5 font-mono text-xs text-[#A7A0C8]">{sub}</div>}
+      {sub && <div className="tabular-nums mt-1.5 font-mono text-xs text-[#98A2B3]">{sub}</div>}
     </div>
   );
 }
 
 const TOOLTIP_STYLE = {
-  backgroundColor: "rgba(24, 20, 48, 0.92)",
-  borderColor: "rgba(167, 155, 255, 0.25)",
-  borderRadius: "12px",
-  color: "#EDE9FE",
-  fontSize: "13px",
-  backdropFilter: "blur(12px)",
+  backgroundColor: "#0F1219",
+  borderColor: "rgba(255, 255, 255, 0.14)",
+  borderRadius: "8px",
+  color: "#F3F5F8",
+  fontSize: "12px",
 };
 
 export function Dashboards() {
@@ -73,15 +72,15 @@ export function Dashboards() {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div
           data-tour="dashboards-tabs"
-          className="inline-flex rounded-full border border-[#A79BFF]/15 bg-[#191438]/80 p-1.5 backdrop-blur-md"
+          className="inline-flex rounded-lg border border-white/[0.08] bg-[#0B0D13] p-1"
         >
           <button
             type="button"
             onClick={() => setTab("bi")}
-            className={`rounded-full px-4 py-1.5 text-sm transition duration-150 ${
+            className={`rounded-md px-4 py-1.5 text-sm transition duration-150 ${
               tab === "bi"
-                ? "bg-[#7C5CFF] font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]"
-                : "font-medium text-[#A7A0C8] hover:text-white"
+                ? "bg-[#191E2B] font-semibold text-[#F3F5F8] shadow-sm"
+                : "font-medium text-[#98A2B3] hover:text-[#F3F5F8]"
             }`}
           >
             Engineering BI
@@ -89,10 +88,10 @@ export function Dashboards() {
           <button
             type="button"
             onClick={() => setTab("ai")}
-            className={`rounded-full px-4 py-1.5 text-sm transition duration-150 ${
+            className={`rounded-md px-4 py-1.5 text-sm transition duration-150 ${
               tab === "ai"
-                ? "bg-[#7C5CFF] font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]"
-                : "font-medium text-[#A7A0C8] hover:text-white"
+                ? "bg-[#191E2B] font-semibold text-[#F3F5F8] shadow-sm"
+                : "font-medium text-[#98A2B3] hover:text-[#F3F5F8]"
             }`}
           >
             AI Evals & Hallucination Guard
@@ -100,10 +99,10 @@ export function Dashboards() {
           <button
             type="button"
             onClick={() => setTab("infra")}
-            className={`rounded-full px-4 py-1.5 text-sm transition duration-150 ${
+            className={`rounded-md px-4 py-1.5 text-sm transition duration-150 ${
               tab === "infra"
-                ? "bg-[#7C5CFF] font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]"
-                : "font-medium text-[#A7A0C8] hover:text-white"
+                ? "bg-[#191E2B] font-semibold text-[#F3F5F8] shadow-sm"
+                : "font-medium text-[#98A2B3] hover:text-[#F3F5F8]"
             }`}
           >
             Infra & Cost Ops
@@ -114,22 +113,22 @@ export function Dashboards() {
           type="button"
           onClick={loadAll}
           disabled={loading}
-          className="inline-flex items-center gap-2 rounded-full border border-[#A79BFF]/20 bg-[#231D47]/70 px-4 py-2 text-sm font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white active:scale-[0.98]"
+          className="btn-secondary inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm"
         >
-          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-[#8B6CFF]" : ""}`} />
+          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-[#38BDF8]" : ""}`} />
           Refresh
         </button>
       </div>
 
       {loading && !bi ? (
-        <div className="glass-panel py-16">
+        <div className="surface-panel py-16">
           <CubeLoader size="md" label="Aggregating Postgres, MongoDB & Redis telemetry..." />
         </div>
       ) : (
         <>
           {tab === "bi" && bi && (
             <div className="space-y-6">
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <KpiCard
                   label="Total PR Reviews"
                   value={String(bi.total_reviews)}
@@ -144,16 +143,18 @@ export function Dashboards() {
                 <KpiCard label="Avg Turnaround" value={`${bi.avg_latency_ms} ms`} />
               </div>
 
-              <div className="glass-panel p-6">
-                <h3 className="mb-5 text-lg font-semibold text-white">Daily Review Volume</h3>
+              <div className="surface-panel p-6">
+                <h3 className="mb-5 text-base font-semibold tracking-tight text-[#F3F5F8]">
+                  Daily Review Volume
+                </h3>
                 <div className="h-72 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={bi.daily_volume}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(167, 155, 255, 0.1)" />
-                      <XAxis dataKey="date" stroke="#A7A0C8" fontSize={12} />
-                      <YAxis stroke="#A7A0C8" fontSize={12} allowDecimals={false} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255, 255, 255, 0.06)" />
+                      <XAxis dataKey="date" stroke="#667085" fontSize={12} />
+                      <YAxis stroke="#667085" fontSize={12} allowDecimals={false} />
                       <Tooltip contentStyle={TOOLTIP_STYLE} />
-                      <Bar dataKey="count" name="Reviews" fill="#8B6CFF" radius={[6, 6, 0, 0]} />
+                      <Bar dataKey="count" name="Reviews" fill="#38BDF8" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -163,7 +164,7 @@ export function Dashboards() {
 
           {tab === "ai" && ai && (
             <div className="space-y-6">
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <KpiCard label="Eval Runs" value={String(ai.eval_summary.total_runs)} />
                 <KpiCard
                   label="Avg Faithfulness"
@@ -180,28 +181,28 @@ export function Dashboards() {
                 />
               </div>
 
-              <div className="glass-panel p-6">
-                <h3 className="mb-5 text-lg font-semibold text-white">
+              <div className="surface-panel p-6">
+                <h3 className="mb-5 text-base font-semibold tracking-tight text-[#F3F5F8]">
                   Per-Model Latency & Hallucination Flags
                 </h3>
                 <div className="h-72 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={ai.per_model_breakdown}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(167, 155, 255, 0.1)" />
-                      <XAxis dataKey="resolved_model_id" stroke="#A7A0C8" fontSize={12} />
-                      <YAxis stroke="#A7A0C8" fontSize={12} />
+                      <CartesianGrid strokeDasharray="3 3" stroke="rgba(255, 255, 255, 0.06)" />
+                      <XAxis dataKey="resolved_model_id" stroke="#667085" fontSize={12} />
+                      <YAxis stroke="#667085" fontSize={12} />
                       <Tooltip contentStyle={TOOLTIP_STYLE} />
                       <Bar
                         dataKey="avg_latency_ms"
                         name="Avg Latency (ms)"
-                        fill="#34D399"
-                        radius={[6, 6, 0, 0]}
+                        fill="#2EE59D"
+                        radius={[4, 4, 0, 0]}
                       />
                       <Bar
                         dataKey="total_hallucination_flags"
                         name="Hallucination Flags"
                         fill="#FB7185"
-                        radius={[6, 6, 0, 0]}
+                        radius={[4, 4, 0, 0]}
                       />
                     </BarChart>
                   </ResponsiveContainer>
@@ -212,7 +213,7 @@ export function Dashboards() {
 
           {tab === "infra" && infra && (
             <div className="space-y-6">
-              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <KpiCard
                   label="Redis Cache Hit Ratio"
                   value={`${(infra.cache.hit_ratio * 100).toFixed(1)}%`}
@@ -233,8 +234,10 @@ export function Dashboards() {
                 />
               </div>
 
-              <div className="glass-panel p-6">
-                <h3 className="mb-4 text-lg font-semibold text-white">Dependency Health</h3>
+              <div className="surface-panel p-6">
+                <h3 className="mb-4 text-base font-semibold tracking-tight text-[#F3F5F8]">
+                  Dependency Health
+                </h3>
                 <div className="flex flex-wrap gap-3">
                   {Object.entries(infra.dependencies ?? {}).map(([name, info]) => {
                     const statusText =
@@ -251,10 +254,10 @@ export function Dashboards() {
                     return (
                       <div
                         key={name}
-                        className={`rounded-full border px-4 py-2 font-mono text-sm ${
+                        className={`rounded-md border px-3.5 py-2 font-mono text-xs ${
                           healthy
-                            ? "border-emerald-400/30 bg-emerald-500/15 text-emerald-200"
-                            : "border-rose-400/30 bg-rose-500/15 text-rose-200"
+                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                            : "border-rose-500/30 bg-rose-500/10 text-rose-300"
                         }`}
                       >
                         <span className="font-semibold uppercase">{name}</span>:{" "}

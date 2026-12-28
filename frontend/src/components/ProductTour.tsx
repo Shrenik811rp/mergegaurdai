@@ -341,8 +341,8 @@ export function ProductTour({
                 y={cutout.top}
                 width={cutout.width}
                 height={cutout.height}
-                rx={16}
-                ry={16}
+                rx={10}
+                ry={10}
                 fill="black"
                 className="transition-all duration-300 ease-out"
               />
@@ -354,7 +354,7 @@ export function ProductTour({
           y="0"
           width="100%"
           height="100%"
-          fill="rgba(7, 5, 20, 0.78)"
+          fill="rgba(4, 5, 9, 0.80)"
           mask="url(#mergeguard-tour-mask)"
         />
       </svg>
@@ -362,7 +362,7 @@ export function ProductTour({
       {/* Spotlight Highlight Ring */}
       {cutout && (
         <div
-          className="pointer-events-none fixed rounded-2xl border-2 border-[#A78BFA] shadow-[0_0_0_4px_rgba(124,92,255,0.22),0_0_28px_rgba(124,92,255,0.45)] transition-all duration-300 ease-out"
+          className="pointer-events-none fixed rounded-[10px] border-[1.5px] border-[#38BDF8] shadow-[0_0_0_4px_rgba(56,189,248,0.16),0_0_24px_rgba(46,229,157,0.22)] transition-all duration-300 ease-out"
           style={{
             top: cutout.top,
             left: cutout.left,
@@ -372,9 +372,9 @@ export function ProductTour({
         />
       )}
 
-      {/* High-Opacity Floating Tour Card (no text bleed-through) */}
+      {/* High-Opacity Floating Tour Card */}
       <div
-        className="fixed z-50 space-y-4 rounded-2xl border border-[#8B6CFF]/50 bg-[#14102E]/[0.97] p-5 shadow-[0_24px_64px_rgba(3,2,14,0.9)] transition-all duration-200"
+        className="fixed z-50 space-y-4 rounded-xl border border-white/[0.14] bg-[#0F121A] p-5 shadow-[0_24px_64px_rgba(0,0,0,0.85),inset_0_1px_0_rgba(255,255,255,0.06)] transition-all duration-200"
         style={{
           top: pos.top,
           left: pos.left,
@@ -382,29 +382,29 @@ export function ProductTour({
         }}
       >
         <div className="flex items-center justify-between gap-2">
-          <span className="rounded-full bg-[#7C5CFF]/25 px-3 py-1 text-xs font-semibold text-[#D8D0FF]">
+          <span className="rounded-md border border-white/[0.1] bg-[#151924] px-2.5 py-1 font-mono text-xs font-semibold text-[#F3F5F8]">
             Step {stepIdx + 1} of {TOUR_STEPS.length}
           </span>
           <button
             type="button"
             onClick={finishTour}
-            className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[#A7A0C8] hover:bg-white/10 hover:text-white"
+            className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-[#98A2B3] hover:bg-white/[0.06] hover:text-[#F3F5F8]"
           >
             Skip Tour
             <X className="h-3.5 w-3.5" />
           </button>
         </div>
 
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1E1940]">
+        <div className="h-1 w-full overflow-hidden rounded-full bg-[#1C2230]">
           <div
-            className="h-full rounded-full bg-[#7C5CFF] transition-all duration-200"
+            className="h-full rounded-full bg-gradient-to-r from-[#2EE59D] to-[#38BDF8] transition-all duration-200"
             style={{ width: `${progressPct}%` }}
           />
         </div>
 
         <div>
-          <h3 className="text-base font-semibold text-white">{step.title}</h3>
-          <p className="mt-1.5 text-sm leading-relaxed text-[#D8D0FF]">{step.description}</p>
+          <h3 className="text-[15px] font-semibold text-[#F3F5F8]">{step.title}</h3>
+          <p className="mt-1.5 text-sm leading-relaxed text-[#98A2B3]">{step.description}</p>
         </div>
 
         <div className="flex items-center justify-between pt-1">
@@ -412,7 +412,7 @@ export function ProductTour({
             type="button"
             disabled={stepIdx === 0}
             onClick={() => setStepIdx((i) => Math.max(0, i - 1))}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#A79BFF]/20 bg-[#231D47]/80 px-3.5 py-1.5 text-xs font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white disabled:opacity-40"
+            className="btn-secondary px-3 py-1.5 text-xs"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             Previous
@@ -421,7 +421,7 @@ export function ProductTour({
           <button
             type="button"
             onClick={() => (isLast ? finishTour() : setStepIdx((i) => i + 1))}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#7C5CFF] px-4 py-1.5 text-xs font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.45)] transition hover:bg-[#8B6CFF]"
+            className="btn-primary px-3.5 py-1.5 text-xs"
           >
             {isLast ? "Finish Tour" : "Next"}
             {!isLast && <ArrowRight className="h-3.5 w-3.5" />}

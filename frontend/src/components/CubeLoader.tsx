@@ -31,7 +31,7 @@ export function CubeLoader({
       <div className="relative pt-8">
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-4 mx-auto h-16 w-16 rounded-full bg-[#7C5CFF]/25 blur-xl"
+          className="pointer-events-none absolute inset-x-0 top-4 mx-auto h-16 w-16 rounded-full bg-[#38BDF8]/15 blur-xl"
         />
         <div className="boxes relative" style={style}>
           <div className="box">
@@ -63,8 +63,8 @@ export function CubeLoader({
 
       {(label || sublabel) && (
         <div className="text-center">
-          {label && <p className="text-sm font-medium text-[#F5F3FF]">{label}</p>}
-          {sublabel && <p className="mt-1 font-mono text-xs text-[#A7A0C8]">{sublabel}</p>}
+          {label && <p className="text-sm font-medium text-[#F3F5F8]">{label}</p>}
+          {sublabel && <p className="mt-1 font-mono text-xs text-[#98A2B3]">{sublabel}</p>}
         </div>
       )}
     </div>
@@ -85,8 +85,8 @@ export function FullPagePreloader({
   if (!visible) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F0C24]/90 backdrop-blur-md transition-opacity duration-200">
-      <div className="glass-panel px-12 py-10">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#07080C]/92 backdrop-blur-sm transition-opacity duration-200">
+      <div className="surface-panel px-12 py-10">
         <CubeLoader size="lg" label={label} sublabel={sublabel} />
       </div>
     </div>

@@ -84,12 +84,12 @@ const EXAMPLE_PRESETS = [
 function severityBadge(severity: unknown) {
   const s = safeLower(severity, "medium");
   if (s === "critical" || s === "high") {
-    return "border-rose-400/30 bg-rose-500/15 text-rose-200";
+    return "border-rose-500/25 bg-[#1F1216] text-rose-300";
   }
   if (s === "medium") {
-    return "border-amber-400/30 bg-amber-500/15 text-amber-200";
+    return "border-amber-500/25 bg-[#1E1910] text-amber-300";
   }
-  return "border-[#A79BFF]/25 bg-[#2E2758]/80 text-[#D8D0FF]";
+  return "border-white/[0.1] bg-[#151924] text-[#98A2B3]";
 }
 
 function renderDiffSourceBadge(source: unknown, reason: unknown) {
@@ -97,20 +97,20 @@ function renderDiffSourceBadge(source: unknown, reason: unknown) {
   const reasonText = safeString(reason);
   if (src === "local_watcher") {
     return (
-      <span className="rounded-full border border-[#8B6CFF]/40 bg-[#7C5CFF]/20 px-3 py-0.5 text-xs font-semibold text-[#D8D0FF]">
+      <span className="rounded-md border border-[#38BDF8]/30 bg-[#0E1B24] px-2.5 py-0.5 text-xs font-medium text-[#7DD3FC]">
         Local Watcher Diff
       </span>
     );
   }
   if (src === "sample_fallback") {
     return (
-      <span className="rounded-full border border-amber-400/30 bg-amber-500/15 px-3 py-0.5 text-xs font-semibold text-amber-200">
+      <span className="rounded-md border border-amber-500/30 bg-[#1E1910] px-2.5 py-0.5 text-xs font-medium text-amber-300">
         Demo Fallback Diff{reasonText ? ` — ${reasonText}` : ""}
       </span>
     );
   }
   return (
-    <span className="rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-0.5 text-xs font-semibold text-emerald-200">
+    <span className="rounded-md border border-[#2EE59D]/30 bg-[#0F1E1A] px-2.5 py-0.5 text-xs font-medium text-[#2EE59D]">
       Live GitHub Diff
     </span>
   );
@@ -504,22 +504,24 @@ export function ReviewWorkspace({
             setExpandedStages((prev) => ({ ...prev, [step.id]: !prev[step.id] }));
           }
         }}
-        className={`rounded-2xl px-4 py-3 ${done || details ? "cursor-pointer" : ""} ${
-          isNext || isReadyForReview ? "glass-card-active" : "glass-card"
+        className={`rounded-lg px-3.5 py-2.5 ${done || details ? "cursor-pointer" : ""} ${
+          isNext || isReadyForReview ? "glass-card-active" : "surface-card"
         }`}
       >
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             {done && !isReadyForReview ? (
-              <span className="h-3 w-3 shrink-0 rounded-full bg-[#8B6CFF] shadow-[0_0_8px_#8B6CFF]" />
+              <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#2EE59D]/15 text-[#2EE59D]">
+                <Check className="h-3 w-3" />
+              </span>
             ) : isNext || isReadyForReview ? (
-              <span className="h-3 w-3 shrink-0 animate-pulse rounded-full border-2 border-[#A78BFA]" />
+              <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-[#38BDF8]" />
             ) : (
-              <span className="h-3 w-3 shrink-0 rounded-full border-2 border-[#5B5285]" />
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25" />
             )}
-            <span className="text-[15px] font-medium text-[#F5F3FF]">{step.label}</span>
+            <span className="text-sm font-medium text-[#F3F5F8]">{step.label}</span>
             {step.id === "validate_fix_patch" && patchRetries > 0 && (
-              <span className="rounded-full border border-amber-400/30 bg-amber-500/15 px-2.5 py-0.5 font-mono text-xs text-amber-200">
+              <span className="rounded border border-amber-500/30 bg-[#1E1910] px-2 py-0.5 font-mono text-[11px] text-amber-300">
                 {patchRetries} retry
               </span>
             )}
@@ -527,20 +529,20 @@ export function ReviewWorkspace({
 
           <div className="flex items-center gap-2">
             {isNext && (
-              <span className="tabular-nums font-mono text-xs text-[#D8D0FF]">
+              <span className="tabular-nums font-mono text-xs text-[#38BDF8]">
                 {(stageElapsedMs / 1000).toFixed(1)}s
               </span>
             )}
             {isReadyForReview ? (
-              <span className="rounded-full bg-[#7C5CFF] px-3.5 py-1 text-xs font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]">
+              <span className="rounded-md border border-[#2EE59D]/35 bg-[#0F1E1A] px-2.5 py-0.5 text-xs font-semibold text-[#2EE59D]">
                 Ready for Review
               </span>
             ) : isNext ? (
-              <span className="rounded-full bg-[#7C5CFF] px-3.5 py-1 text-xs font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]">
+              <span className="rounded-md border border-[#38BDF8]/35 bg-[#0E1B24] px-2.5 py-0.5 text-xs font-semibold text-[#7DD3FC]">
                 Running
               </span>
             ) : done ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-[#A79BFF]/15 bg-[#2E2758]/80 px-3 py-1 text-xs font-medium text-[#D8D0FF]">
+              <span className="inline-flex items-center gap-1 rounded-md border border-white/[0.08] bg-[#090B10] px-2.5 py-0.5 text-xs font-medium text-[#98A2B3]">
                 Completed
                 {details &&
                   (isExpanded ? (
@@ -550,7 +552,7 @@ export function ReviewWorkspace({
                   ))}
               </span>
             ) : (
-              <span className="rounded-full border border-[#A79BFF]/12 bg-[#241E46]/70 px-3.5 py-1 text-xs font-medium text-[#A7A0C8]">
+              <span className="rounded-md border border-white/[0.06] bg-[#090B10]/70 px-2.5 py-0.5 text-xs text-[#667085]">
                 Queued
               </span>
             )}
@@ -558,15 +560,15 @@ export function ReviewWorkspace({
         </div>
 
         {isNext && activeMessage && (
-          <div className="mt-1.5 pl-6 font-mono text-xs text-[#EDE9FE]">{activeMessage}</div>
+          <div className="mt-1.5 pl-6 font-mono text-xs text-[#7DD3FC]">{activeMessage}</div>
         )}
 
         {!isNext && stepSummary && (
-          <div className="mt-1.5 pl-6 font-mono text-xs text-[#C4BCE8]">{stepSummary}</div>
+          <div className="mt-1.5 pl-6 font-mono text-xs text-[#98A2B3]">{stepSummary}</div>
         )}
 
         {isExpanded && details && (
-          <div className="mt-2.5 ml-6 rounded-xl border border-[#A79BFF]/15 bg-[#0B091C]/80 p-3 font-mono text-xs text-[#D8D0FF]">
+          <div className="mt-2.5 ml-6 rounded-lg border border-white/[0.08] bg-[#090B10] p-3 font-mono text-xs text-[#98A2B3]">
             <pre className="overflow-x-auto whitespace-pre-wrap">
               {JSON.stringify(details, null, 2)}
             </pre>
@@ -577,14 +579,17 @@ export function ReviewWorkspace({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Top PR Launcher */}
-      <section className="glass-panel space-y-4 p-5" data-tour="pr-input">
-        <div className="flex flex-wrap items-end gap-4">
+    <div className="space-y-5">
+      {/* Top PR Command Bar */}
+      <section
+        className="rounded-xl border border-white/[0.08] bg-[#0F1219] p-4 shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
+        data-tour="pr-input"
+      >
+        <div className="flex flex-wrap items-end gap-3.5">
           <div className="min-w-[260px] flex-1">
             <label
               htmlFor="pr-repo-url"
-              className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]"
+              className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#667085]"
             >
               GitHub PR / Commit URL or Repo
             </label>
@@ -595,13 +600,13 @@ export function ReviewWorkspace({
               value={repoUrl}
               onChange={(e) => handleRepoUrlChange(e.target.value)}
               placeholder="https://github.com/owner/repo/pull/123 or sample://mergeguard/demo"
-              className="glass-input w-full font-mono text-[15px]"
+              className="glass-input w-full font-mono text-sm"
             />
           </div>
           <div className="w-32">
             <label
               htmlFor="pr-number"
-              className="mb-2 block text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]"
+              className="mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-[#667085]"
             >
               {isCommitUrl ? "PR # (Optional)" : "PR #"}
             </label>
@@ -617,7 +622,7 @@ export function ReviewWorkspace({
                 setPrNumberStr(digitsOnly);
               }}
               placeholder={isCommitUrl ? "N/A (commit)" : "e.g. 42"}
-              className="glass-input tabular-nums w-full font-mono text-[15px] disabled:opacity-50"
+              className="glass-input tabular-nums w-full font-mono text-sm disabled:opacity-50"
             />
           </div>
           <button
@@ -625,16 +630,16 @@ export function ReviewWorkspace({
             data-tour="run-review"
             onClick={handleStartReview}
             disabled={running}
-            className="inline-flex items-center gap-2 rounded-full bg-[#7C5CFF] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_0_20px_rgba(124,92,255,0.45)] transition duration-150 hover:bg-[#8B6CFF] active:scale-[0.98] disabled:opacity-50"
+            className="btn-primary py-2.5"
           >
-            <Play className="h-4 w-4" />
+            <Play className="h-3.5 w-3.5" />
             {running ? "Streaming..." : "Run Review"}
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#667085]">
               Examples:
             </span>
             {EXAMPLE_PRESETS.map((preset) => (
@@ -646,56 +651,56 @@ export function ReviewWorkspace({
                   setPrNumberStr(preset.prNumber);
                   setAllowFallback(preset.fallback);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-3 py-1 text-xs font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white"
+                className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#141822] px-2.5 py-1 text-xs font-medium text-[#98A2B3] transition hover:border-white/[0.18] hover:text-[#F3F5F8]"
               >
-                <Sparkles className="h-3 w-3 text-[#A78BFA]" />
+                <Sparkles className="h-3 w-3 text-[#2EE59D]" />
                 {preset.label}
               </button>
             ))}
           </div>
 
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#C4BCE8]">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-[#98A2B3]">
             <input
               type="checkbox"
               checked={allowFallback}
               onChange={(e) => setAllowFallback(e.target.checked)}
-              className="h-4 w-4 accent-[#7C5CFF]"
+              className="h-3.5 w-3.5 accent-[#2EE59D]"
             />
             Allow demo fallback if GitHub rate-limits
           </label>
         </div>
 
         {reviewError && (
-          <div className="flex items-start gap-3 rounded-2xl border border-rose-400/35 bg-rose-500/15 px-4 py-3.5 text-sm text-rose-100 backdrop-blur-md">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-300" />
+          <div className="mt-3.5 flex items-start gap-3 rounded-lg border border-rose-500/30 bg-[#1F1216] px-4 py-3 text-sm text-rose-200">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
             <div>
               <div className="font-semibold text-rose-200">Pipeline Error</div>
-              <div className="mt-0.5 font-mono text-xs text-rose-100/90">{reviewError}</div>
+              <div className="mt-0.5 font-mono text-xs text-rose-300/90">{reviewError}</div>
             </div>
           </div>
         )}
       </section>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
         {/* Left Pane: Glass-Box Live Pipeline Progress */}
-        <section className="glass-panel p-6">
-          <div data-tour="pipeline-header" className="space-y-2.5">
+        <section className="surface-panel p-5">
+          <div data-tour="pipeline-header" className="space-y-2">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-lg font-semibold text-white">
+                <h2 className="text-[15px] font-semibold text-[#F3F5F8]">
                   Glass-Box LangGraph Pipeline
                 </h2>
-                <p className="mt-0.5 font-mono text-sm text-[#A7A0C8]">
+                <p className="mt-0.5 font-mono text-xs text-[#667085]">
                   {reviewId ? `run:${reviewId.slice(0, 8)} · ${streamStatus}` : "Awaiting trigger"}
                 </p>
               </div>
               {reviewDetail && (
                 <div className="tabular-nums flex flex-wrap items-center gap-2 text-xs">
                   {renderDiffSourceBadge(diffSource, fallbackReason)}
-                  <span className="rounded-full border border-emerald-400/25 bg-emerald-500/15 px-3 py-1 font-medium text-emerald-200">
+                  <span className="rounded-md border border-[#2EE59D]/30 bg-[#0F1E1A] px-2.5 py-0.5 font-medium text-[#2EE59D]">
                     {reviewDetail.review.total_findings} verified
                   </span>
-                  <span className="rounded-full border border-amber-400/25 bg-amber-500/15 px-3 py-1 font-medium text-amber-200">
+                  <span className="rounded-md border border-amber-500/30 bg-[#1E1910] px-2.5 py-0.5 font-medium text-amber-300">
                     {reviewDetail.review.hallucination_flags} stripped
                   </span>
                 </div>
@@ -704,20 +709,20 @@ export function ReviewWorkspace({
             {WORKFLOW_STEPS.slice(0, 3).map((step) => renderStageRow(step))}
           </div>
 
-          <div className="mt-2.5 space-y-2.5">
+          <div className="mt-2 space-y-2">
             {WORKFLOW_STEPS.slice(3).map((step) => renderStageRow(step))}
           </div>
 
           {/* Live Agent Stream Log */}
           {streamLogs.length > 0 && (
-            <div className="mt-4 rounded-2xl border border-[#A79BFF]/15 bg-[#0B091C]/90">
+            <div className="mt-4 rounded-lg border border-white/[0.08] bg-[#090B10]">
               <button
                 type="button"
                 onClick={() => setStreamLogOpen((p) => !p)}
-                className="flex w-full items-center justify-between px-4 py-2.5 text-xs font-semibold text-[#D8D0FF]"
+                className="flex w-full items-center justify-between px-3.5 py-2 text-xs font-semibold text-[#98A2B3]"
               >
                 <span className="flex items-center gap-2">
-                  <Terminal className="h-3.5 w-3.5 text-[#A78BFA]" />
+                  <Terminal className="h-3.5 w-3.5 text-[#38BDF8]" />
                   Live Agent Stream Log ({streamLogs.length})
                 </span>
                 {streamLogOpen ? (
@@ -729,13 +734,13 @@ export function ReviewWorkspace({
               {streamLogOpen && (
                 <div
                   ref={logBoxRef}
-                  className="max-h-40 space-y-1 overflow-y-auto border-t border-[#A79BFF]/12 px-4 py-2.5 font-mono text-xs"
+                  className="max-h-40 space-y-1 overflow-y-auto border-t border-white/[0.07] px-3.5 py-2.5 font-mono text-xs"
                 >
                   {streamLogs.map((entry, idx) => (
                     <div key={idx} className="flex gap-2">
-                      <span className="tabular-nums shrink-0 text-[#7C74A8]">[{entry.ts}]</span>
-                      <span className="shrink-0 font-semibold text-[#A78BFA]">{entry.tag}</span>
-                      <span className="text-[#EDE9FE]">→ {entry.message}</span>
+                      <span className="tabular-nums shrink-0 text-[#667085]">[{entry.ts}]</span>
+                      <span className="shrink-0 font-semibold text-[#2EE59D]">{entry.tag}</span>
+                      <span className="text-[#F3F5F8]">→ {entry.message}</span>
                     </div>
                   ))}
                 </div>
@@ -744,34 +749,34 @@ export function ReviewWorkspace({
           )}
 
           {streamStatus === "paused_for_human" && (
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#8B6CFF]/40 bg-[#342B68]/70 p-4 shadow-[0_0_24px_rgba(124,92,255,0.18)]">
-              <div className="flex items-center gap-3 text-[15px] text-[#EDE9FE]">
-                <ShieldAlert className="h-5 w-5 shrink-0 text-[#A78BFA]" />
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#2EE59D]/30 bg-[#0F1B1D] p-3.5">
+              <div className="flex items-center gap-2.5 text-sm text-[#F3F5F8]">
+                <ShieldAlert className="h-4 w-4 shrink-0 text-[#2EE59D]" />
                 <span>Paused at HITL gate. Approve, reject, or ask AI to revise below.</span>
               </div>
               <button
                 type="button"
                 onClick={onNavigateToHitl}
-                className="inline-flex items-center gap-2 rounded-full bg-[#7C5CFF] px-4 py-2 text-sm font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)] transition hover:bg-[#8B6CFF] active:scale-[0.98]"
+                className="btn-secondary text-xs"
               >
                 Open Full Diff in HITL Queue
-                <ArrowRight className="h-4 w-4" />
+                <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </div>
           )}
 
           {changedFiles.length > 0 && (
-            <div className="mt-5 space-y-2.5 border-t border-[#A79BFF]/12 pt-4">
-              <div className="text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
+            <div className="mt-4 space-y-2 border-t border-white/[0.07] pt-3.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#667085]">
                 Changed Files
               </div>
               {changedFiles.map((f, idx) => (
                 <div
                   key={`${safeString(f?.filename, "file")}-${idx}`}
-                  className="flex items-center justify-between rounded-xl border border-[#A79BFF]/12 bg-[#161233]/70 px-4 py-2.5 font-mono text-sm"
+                  className="flex items-center justify-between rounded-md border border-white/[0.07] bg-[#090B10] px-3 py-2 font-mono text-xs"
                 >
-                  <span className="text-[#F5F3FF]">{safeString(f?.filename, "unknown")}</span>
-                  <span className="tabular-nums font-semibold text-emerald-300">
+                  <span className="text-[#F3F5F8]">{safeString(f?.filename, "unknown")}</span>
+                  <span className="tabular-nums font-semibold text-[#2EE59D]">
                     +{Number(f?.additions ?? 0)}
                   </span>
                 </div>
@@ -781,15 +786,17 @@ export function ReviewWorkspace({
         </section>
 
         {/* Right Pane: Cited Technical Docs RAG + Interactive Ingestion */}
-        <section className="glass-panel p-6" data-tour="rag-panel">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7C5CFF]/20 text-[#A78BFA]">
-                <BookOpen className="h-5 w-5" />
+        <section className="surface-panel p-5" data-tour="rag-panel">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/[0.08] bg-[#141822] text-[#38BDF8]">
+                <BookOpen className="h-4 w-4" />
               </div>
               <div>
-                <h2 className="text-lg font-semibold text-white">Cited Technical Docs Q&A</h2>
-                <p className="text-sm text-[#A7A0C8]">
+                <h2 className="text-[15px] font-semibold text-[#F3F5F8]">
+                  Cited Technical Docs Q&A
+                </h2>
+                <p className="text-xs text-[#98A2B3]">
                   Hybrid pgvector + tsvector RRF retrieval
                   {docCount !== null ? ` · ${docCount} indexed docs` : ""}
                 </p>
@@ -799,20 +806,20 @@ export function ReviewWorkspace({
             <button
               type="button"
               onClick={() => setIngestOpen((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-3.5 py-1.5 text-sm font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white"
+              className="btn-secondary px-3 py-1.5 text-xs"
             >
-              <Plus className="h-4 w-4 text-[#A78BFA]" />
+              <Plus className="h-3.5 w-3.5 text-[#2EE59D]" />
               Ingest Technical Doc
             </button>
           </div>
 
           {ingestOpen && (
-            <div className="mb-5 space-y-3 rounded-2xl border border-[#8B6CFF]/35 bg-[#161233]/85 p-4">
+            <div className="mb-4 space-y-3 rounded-lg border border-white/[0.1] bg-[#090B10] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-[#A78BFA]">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#98A2B3]">
                   Ingest Markdown / Text into pgvector + MongoDB
                 </span>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#A79BFF]/20 bg-[#241E46]/80 px-3 py-1 text-xs font-medium text-[#D8D0FF] hover:border-[#8B6CFF]/60">
+                <label className="btn-secondary cursor-pointer px-2.5 py-1 text-xs">
                   <Upload className="h-3.5 w-3.5" />
                   Upload .md / .txt
                   <input
@@ -830,14 +837,14 @@ export function ReviewWorkspace({
                   value={docKey}
                   onChange={(e) => setDocKey(e.target.value)}
                   placeholder="Doc key (e.g. custom/RUNBOOK.md)"
-                  className="glass-input font-mono text-sm"
+                  className="glass-input font-mono text-xs"
                 />
                 <input
                   type="text"
                   value={docFileName}
                   onChange={(e) => setDocFileName(e.target.value)}
                   placeholder="File name (e.g. RUNBOOK.md)"
-                  className="glass-input font-mono text-sm"
+                  className="glass-input font-mono text-xs"
                 />
               </div>
 
@@ -846,7 +853,7 @@ export function ReviewWorkspace({
                 value={docContent}
                 onChange={(e) => setDocContent(e.target.value)}
                 placeholder="# Runbook&#10;Paste Markdown content here or upload a file above..."
-                className="glass-input w-full font-mono text-sm leading-6"
+                className="glass-input w-full font-mono text-xs leading-6"
               />
 
               <div className="flex items-center justify-between gap-3">
@@ -854,30 +861,30 @@ export function ReviewWorkspace({
                   type="button"
                   onClick={() => void handleIngestDoc()}
                   disabled={ingesting}
-                  className="rounded-full bg-[#7C5CFF] px-4 py-2 text-sm font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)] transition hover:bg-[#8B6CFF] disabled:opacity-50"
+                  className="btn-primary text-xs"
                 >
                   {ingesting ? "Indexing..." : "Ingest & Embed"}
                 </button>
-                {ingestMsg && <span className="text-sm text-emerald-300">{ingestMsg}</span>}
-                {ingestErr && <span className="text-sm text-rose-300">{ingestErr}</span>}
+                {ingestMsg && <span className="text-xs text-[#2EE59D]">{ingestMsg}</span>}
+                {ingestErr && <span className="text-xs text-rose-300">{ingestErr}</span>}
               </div>
             </div>
           )}
 
-          <div className="mb-4 flex flex-wrap gap-2">
+          <div className="mb-3.5 flex flex-wrap gap-1.5">
             {STARTER_PROMPTS.map((prompt) => (
               <button
                 key={prompt}
                 type="button"
                 onClick={() => void handleRagQuery(prompt)}
-                className="rounded-full border border-[#A79BFF]/15 bg-[#241E46]/70 px-3.5 py-1.5 text-sm text-[#D8D0FF] transition hover:border-[#8B6CFF]/50 hover:text-white"
+                className="rounded-md border border-white/[0.08] bg-[#141822] px-2.5 py-1 text-xs text-[#98A2B3] transition hover:border-white/[0.18] hover:text-[#F3F5F8]"
               >
                 {prompt}
               </button>
             ))}
           </div>
 
-          <div className="flex gap-3">
+          <div className="flex gap-2.5">
             <label htmlFor="rag-docs-query" className="sr-only">
               Technical documentation question
             </label>
@@ -891,20 +898,20 @@ export function ReviewWorkspace({
                 if (e.key === "Enter") void handleRagQuery();
               }}
               placeholder="Ask about API_SPEC.md, SECURITY_POLICY.md, or README.md..."
-              className="glass-input flex-1 text-[15px]"
+              className="glass-input flex-1 text-sm"
             />
             <button
               type="button"
               onClick={() => void handleRagQuery()}
               disabled={ragLoading}
-              className="rounded-full bg-[#7C5CFF] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)] transition hover:bg-[#8B6CFF] active:scale-[0.98] disabled:opacity-50"
+              className="btn-accent-outline"
             >
               Ask Docs
             </button>
           </div>
 
           {ragError && (
-            <div className="mt-4 rounded-xl border border-rose-400/30 bg-rose-500/15 px-4 py-3 text-sm text-rose-200">
+            <div className="mt-3.5 rounded-lg border border-rose-500/30 bg-[#1F1216] px-3.5 py-2.5 text-xs text-rose-200">
               {ragError}
             </div>
           )}
@@ -917,32 +924,32 @@ export function ReviewWorkspace({
             />
           ) : (
             ragResult && (
-              <div className="mt-5 space-y-4">
-                <div className="tabular-nums flex flex-wrap items-center gap-2.5 text-sm">
+              <div className="mt-4 space-y-3.5">
+                <div className="tabular-nums flex flex-wrap items-center gap-2 text-xs">
                   <span
-                    className={`rounded-full border px-3.5 py-1 font-semibold ${
+                    className={`rounded-md border px-2.5 py-0.5 font-semibold ${
                       ragResult.grounding_passed
-                        ? "border-emerald-400/30 bg-emerald-500/15 text-emerald-200"
-                        : "border-rose-400/30 bg-rose-500/15 text-rose-200"
+                        ? "border-[#2EE59D]/30 bg-[#0F1E1A] text-[#2EE59D]"
+                        : "border-rose-500/30 bg-[#1F1216] text-rose-300"
                     }`}
                   >
                     {ragResult.grounding_passed ? "GROUNDED" : "UNGROUNDED"}
                   </span>
-                  <span className="rounded-full border border-[#A79BFF]/15 bg-[#2E2758]/80 px-3.5 py-1 text-[#D8D0FF]">
+                  <span className="rounded-md border border-white/[0.08] bg-[#141822] px-2.5 py-0.5 text-[#98A2B3]">
                     {ragResult.cache_hit ? "Redis Cache Hit" : "Fresh Synthesis"}
                   </span>
-                  <span className="font-mono text-sm text-[#A7A0C8]">{ragResult.latency_ms} ms</span>
+                  <span className="font-mono text-xs text-[#667085]">{ragResult.latency_ms} ms</span>
                 </div>
 
-                <div className="rounded-2xl border border-[#A79BFF]/15 bg-[#161233]/75 p-5 text-[15px] leading-relaxed text-[#EDE9FE]">
+                <div className="rounded-lg border border-white/[0.08] bg-[#090B10] p-4 text-sm leading-relaxed text-[#F3F5F8]">
                   {ragResult.answer}
                 </div>
 
-                <div className="space-y-3">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-[#A7A0C8]">
+                <div className="space-y-2.5">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-[#667085]">
                     Citations (click to inspect snippet)
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-1.5">
                     {ragCitations.map((cit) => {
                       const active = expandedChunk?.chunk_id === cit.chunk_id;
                       return (
@@ -950,16 +957,16 @@ export function ReviewWorkspace({
                           key={cit.chunk_id}
                           type="button"
                           onClick={() => setExpandedChunk(active ? null : cit)}
-                          className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 font-mono text-xs transition ${
+                          className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-1 font-mono text-xs transition ${
                             active
-                              ? "bg-[#7C5CFF] font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)]"
-                              : "border border-[#A79BFF]/20 bg-[#241E46]/75 text-[#D8D0FF] hover:border-[#8B6CFF]/60 hover:text-white"
+                              ? "border-[#38BDF8]/50 bg-[#13212D] font-semibold text-[#7DD3FC]"
+                              : "border-sky-400/20 bg-[#131D24] text-[#7DD3FC] hover:border-sky-400/45"
                           }`}
                         >
                           {active ? (
-                            <ChevronDown className="h-3.5 w-3.5" />
+                            <ChevronDown className="h-3 w-3" />
                           ) : (
-                            <ChevronRight className="h-3.5 w-3.5" />
+                            <ChevronRight className="h-3 w-3" />
                           )}
                           {safeString(cit.citation_id)}
                         </button>
@@ -968,12 +975,12 @@ export function ReviewWorkspace({
                   </div>
 
                   {expandedChunk && (
-                    <div className="rounded-2xl border border-[#8B6CFF]/35 bg-[#14102E]/90 p-4">
-                      <div className="mb-2 font-mono text-xs text-[#A7A0C8]">
+                    <div className="rounded-lg border border-[#38BDF8]/30 bg-[#090B10] p-3.5">
+                      <div className="mb-1.5 font-mono text-xs text-[#667085]">
                         {expandedChunk.file_name} · lines {expandedChunk.start_line}–
                         {expandedChunk.end_line} · RRF {expandedChunk.rrf_score.toFixed(4)}
                       </div>
-                      <pre className="whitespace-pre-wrap font-mono text-[13.5px] leading-6 text-[#F5F3FF]">
+                      <pre className="whitespace-pre-wrap font-mono text-[13px] leading-6 text-[#F3F5F8]">
                         {expandedChunk.content}
                       </pre>
                     </div>
@@ -987,19 +994,19 @@ export function ReviewWorkspace({
 
       {/* Interactive Agent Results Panel */}
       {reviewDetail && (
-        <section className="glass-panel space-y-5 p-6">
+        <section className="surface-panel space-y-4 p-5">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7C5CFF]/20 text-[#A78BFA]">
-                <Code2 className="h-5 w-5" />
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/[0.08] bg-[#141822] text-[#2EE59D]">
+                <Code2 className="h-4 w-4" />
               </div>
               <div>
-                <h2 className="text-lg font-semibold text-white">
+                <h2 className="text-[15px] font-semibold text-[#F3F5F8]">
                   Agent Findings, Tool Trace & Self-Verified Fix Patch
                 </h2>
-                <p className="text-sm text-[#A7A0C8]">
+                <p className="text-xs text-[#98A2B3]">
                   Model:{" "}
-                  <span className="font-mono text-[#D8D0FF]">
+                  <span className="font-mono text-[#F3F5F8]">
                     {reviewDetail.review.resolved_model_id ||
                       reviewDetail.agent_trace?.resolved_model_id ||
                       selectedTier}
@@ -1009,25 +1016,25 @@ export function ReviewWorkspace({
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               {pendingHitl && (
                 <>
                   <button
                     type="button"
                     disabled={hitlSubmitting}
                     onClick={() => void handleWorkspaceHitlDecision("approved")}
-                    className="inline-flex items-center gap-2 rounded-full bg-[#7C5CFF] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_0_20px_rgba(124,92,255,0.45)] transition hover:bg-[#8B6CFF] active:scale-[0.98] disabled:opacity-50"
+                    className="btn-primary"
                   >
-                    <Check className="h-4 w-4" />
+                    <Check className="h-3.5 w-3.5" />
                     Approve & Post Review
                   </button>
                   <button
                     type="button"
                     disabled={hitlSubmitting}
                     onClick={() => void handleWorkspaceHitlDecision("rejected")}
-                    className="inline-flex items-center gap-2 rounded-full border border-rose-400/30 bg-rose-500/20 px-5 py-2.5 text-sm font-semibold text-rose-200 transition hover:bg-rose-500/30 active:scale-[0.98] disabled:opacity-50"
+                    className="btn-danger"
                   >
-                    <X className="h-4 w-4" />
+                    <X className="h-3.5 w-3.5" />
                     Reject
                   </button>
                 </>
@@ -1035,7 +1042,7 @@ export function ReviewWorkspace({
               <button
                 type="button"
                 onClick={onNavigateToHitl}
-                className="inline-flex items-center gap-2 rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-4 py-2.5 text-sm font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white"
+                className="btn-secondary"
               >
                 Open Full Diff in HITL Queue →
               </button>
@@ -1043,7 +1050,7 @@ export function ReviewWorkspace({
           </div>
 
           {pendingHitl && (
-            <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-[#A79BFF]/15 bg-[#161233]/75 p-4">
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-white/[0.08] bg-[#090B10] p-3.5">
               <input
                 type="text"
                 value={reviseNote}
@@ -1055,26 +1062,26 @@ export function ReviewWorkspace({
                 type="button"
                 disabled={hitlSubmitting}
                 onClick={() => void handleWorkspaceHitlDecision("revise")}
-                className="inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-500/15 px-4 py-2.5 text-sm font-semibold text-amber-200 transition hover:bg-amber-500/25 active:scale-[0.98] disabled:opacity-50"
+                className="btn-accent-outline"
               >
-                <RotateCcw className="h-4 w-4" />
+                <RotateCcw className="h-3.5 w-3.5" />
                 Oppose & Ask AI to Revise
               </button>
             </div>
           )}
 
           {hitlFeedback && (
-            <div className="rounded-xl border border-[#8B6CFF]/40 bg-[#7C5CFF]/15 px-4 py-3 text-sm text-[#EDE9FE]">
+            <div className="rounded-lg border border-[#2EE59D]/30 bg-[#0F1E1A] px-4 py-2.5 text-sm text-[#2EE59D]">
               {hitlFeedback}
             </div>
           )}
 
           {strippedReasons.length > 0 && (
-            <div className="rounded-2xl border border-amber-400/25 bg-amber-500/10 p-4 text-sm text-amber-100">
-              <div className="font-semibold text-amber-200">
+            <div className="rounded-lg border border-amber-500/25 bg-[#1E1910] p-4 text-xs text-amber-200">
+              <div className="font-semibold text-amber-300">
                 Hallucination Guard Stripped {strippedReasons.length} Item(s)
               </div>
-              <ul className="mt-1.5 list-disc space-y-1 pl-5 font-mono text-xs text-amber-100/90">
+              <ul className="mt-1.5 list-disc space-y-1 pl-5 font-mono text-amber-200/90">
                 {strippedReasons.map((reason, idx) => (
                   <li key={idx}>{safeString(reason)}</li>
                 ))}
@@ -1083,24 +1090,24 @@ export function ReviewWorkspace({
           )}
 
           {toolCallTrace.length > 0 && (
-            <div className="rounded-2xl border border-[#A79BFF]/15 bg-[#161233]/75">
+            <div className="rounded-lg border border-white/[0.08] bg-[#090B10]">
               <button
                 type="button"
                 onClick={() => setToolTraceOpen((prev) => !prev)}
-                className="flex w-full items-center justify-between px-5 py-3.5 text-left"
+                className="flex w-full items-center justify-between px-4 py-3 text-left"
               >
-                <span className="flex items-center gap-2.5 text-sm font-semibold text-white">
-                  <Wrench className="h-4 w-4 text-[#A78BFA]" />
+                <span className="flex items-center gap-2 text-xs font-semibold text-[#F3F5F8]">
+                  <Wrench className="h-3.5 w-3.5 text-[#38BDF8]" />
                   Live LangChain / MCP Tool-Call Trace ({toolCallTrace.length} calls)
                 </span>
                 {toolTraceOpen ? (
-                  <ChevronDown className="h-4 w-4 text-[#A7A0C8]" />
+                  <ChevronDown className="h-4 w-4 text-[#667085]" />
                 ) : (
-                  <ChevronRight className="h-4 w-4 text-[#A7A0C8]" />
+                  <ChevronRight className="h-4 w-4 text-[#667085]" />
                 )}
               </button>
               {toolTraceOpen && (
-                <div className="space-y-2.5 border-t border-[#A79BFF]/12 p-4">
+                <div className="space-y-2 border-t border-white/[0.07] p-3.5">
                   {toolCallTrace.map((tc, i) => {
                     const toolName = safeString(tc?.tool_name, "unknown_tool");
                     const latencyMs = Number(tc?.latency_ms ?? 0);
@@ -1111,18 +1118,18 @@ export function ReviewWorkspace({
                     return (
                       <div
                         key={`${toolName}-${i}`}
-                        className="rounded-xl border border-[#A79BFF]/12 bg-[#0B091C]/80 p-3.5 font-mono text-xs"
+                        className="rounded-md border border-white/[0.07] bg-[#141822] p-3 font-mono text-xs"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-[#C4B5FD]">{toolName}</span>
-                          <span className="tabular-nums rounded-full border border-[#A79BFF]/20 bg-[#2E2758]/80 px-2.5 py-0.5 text-[#D8D0FF]">
+                          <span className="font-semibold text-[#7DD3FC]">{toolName}</span>
+                          <span className="tabular-nums rounded border border-white/[0.08] bg-[#090B10] px-2 py-0.5 text-[#98A2B3]">
                             {latencyMs} ms
                           </span>
                         </div>
-                        <div className="mt-1.5 text-[#A7A0C8]">
+                        <div className="mt-1 text-[#667085]">
                           args: {JSON.stringify(tc?.args ?? {})}
                         </div>
-                        <div className="mt-1 truncate text-emerald-200/90">
+                        <div className="mt-1 truncate text-[#2EE59D]">
                           result: {resultSummary}
                         </div>
                       </div>
@@ -1134,14 +1141,14 @@ export function ReviewWorkspace({
           )}
 
           {proposedPatch && (
-            <div className="rounded-2xl border border-[#A79BFF]/20 bg-[#0B091C]/90 p-5">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="rounded-lg border border-white/[0.08] bg-[#090B10] p-4">
+              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="text-sm font-semibold text-white">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[#98A2B3]">
                     Auto-Generated Fix Patch
                   </span>
                   {patchPassed && (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/15 px-3 py-0.5 text-xs font-semibold text-emerald-200">
+                    <span className="inline-flex items-center gap-1 rounded-md border border-[#2EE59D]/30 bg-[#0F1E1A] px-2.5 py-0.5 text-xs font-semibold text-[#2EE59D]">
                       <ShieldCheck className="h-3.5 w-3.5" />
                       Verified by AST & Security Guard
                     </span>
@@ -1150,11 +1157,11 @@ export function ReviewWorkspace({
                 <button
                   type="button"
                   onClick={() => void handleCopyPatch(proposedPatch)}
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#A79BFF]/20 bg-[#231D47]/80 px-3.5 py-1 text-xs font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white"
+                  className="btn-secondary px-3 py-1 text-xs"
                 >
                   {copiedPatch ? (
                     <>
-                      <Check className="h-3.5 w-3.5 text-emerald-300" />
+                      <Check className="h-3.5 w-3.5 text-[#2EE59D]" />
                       Copied Patch
                     </>
                   ) : (
@@ -1165,18 +1172,18 @@ export function ReviewWorkspace({
                   )}
                 </button>
               </div>
-              <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[13.5px] leading-6 text-emerald-200">
+              <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[13px] leading-6 text-[#2EE59D]">
                 {proposedPatch}
               </pre>
             </div>
           )}
 
           {verifiedFindings.length === 0 ? (
-            <div className="glass-card p-5 text-sm text-[#A7A0C8]">
+            <div className="surface-card p-4 text-sm text-[#98A2B3]">
               No verified findings were reported for this PR.
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="space-y-3">
               {verifiedFindings.map((finding, idx) => {
                 const filePath = safeString(finding?.file ?? finding?.file_path, "unknown");
                 const lineNumber = finding?.line ?? finding?.line_number ?? null;
@@ -1191,59 +1198,59 @@ export function ReviewWorkspace({
                 return (
                   <div
                     key={`${filePath}-${String(lineNumber ?? idx)}-${idx}`}
-                    className="glass-card space-y-3 p-5"
+                    className="surface-card space-y-2.5 p-4"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span
-                          className={`rounded-full border px-3 py-0.5 text-xs font-semibold uppercase ${severityBadge(
+                          className={`rounded-md border px-2.5 py-0.5 text-xs font-semibold uppercase ${severityBadge(
                             severity
                           )}`}
                         >
                           {severity}
                         </span>
-                        <span className="rounded-full border border-[#A79BFF]/15 bg-[#241E46]/80 px-3 py-0.5 text-xs font-medium text-[#D8D0FF]">
+                        <span className="rounded-md border border-white/[0.08] bg-[#090B10] px-2.5 py-0.5 text-xs font-medium text-[#98A2B3]">
                           {category}
                         </span>
-                        <span className="font-mono text-sm text-white">
+                        <span className="font-mono text-xs text-[#F3F5F8]">
                           {lineNumber !== null ? `${filePath}:${lineNumber}` : filePath}
                         </span>
                       </div>
 
                       {docCitation && (
-                        <span className="rounded-full border border-[#8B6CFF]/30 bg-[#7C5CFF]/15 px-3 py-0.5 font-mono text-xs text-[#D8D0FF]">
+                        <span className="rounded-md border border-sky-400/20 bg-[#131D24] px-2.5 py-0.5 font-mono text-xs text-[#7DD3FC]">
                           {docCitation}
                         </span>
                       )}
                     </div>
 
-                    <p className="text-[15px] leading-relaxed text-[#EDE9FE]">{message}</p>
+                    <p className="text-sm leading-relaxed text-[#F3F5F8]">{message}</p>
 
                     {suggestedFix && (
-                      <div className="rounded-xl border border-[#A79BFF]/15 bg-[#0B091C]/90 p-4">
+                      <div className="rounded-lg border border-white/[0.07] bg-[#090B10] p-3.5">
                         <div className="mb-2 flex items-center justify-between">
-                          <span className="text-xs font-semibold uppercase tracking-wider text-[#A78BFA]">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-[#667085]">
                             Suggested Code Fix
                           </span>
                           <button
                             type="button"
                             onClick={() => void handleCopyFix(idx, suggestedFix)}
-                            className="inline-flex items-center gap-1.5 rounded-full border border-[#A79BFF]/20 bg-[#231D47]/80 px-3 py-1 text-xs font-medium text-[#D8D0FF] transition hover:border-[#8B6CFF]/60 hover:text-white"
+                            className="btn-secondary px-2.5 py-1 text-xs"
                           >
                             {copiedIndex === idx ? (
                               <>
-                                <Check className="h-3.5 w-3.5 text-emerald-300" />
+                                <Check className="h-3 w-3 text-[#2EE59D]" />
                                 Copied
                               </>
                             ) : (
                               <>
-                                <Copy className="h-3.5 w-3.5" />
+                                <Copy className="h-3 w-3" />
                                 Copy Fix
                               </>
                             )}
                           </button>
                         </div>
-                        <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[13.5px] leading-6 text-emerald-200">
+                        <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-[13px] leading-6 text-[#2EE59D]">
                           {suggestedFix}
                         </pre>
                       </div>

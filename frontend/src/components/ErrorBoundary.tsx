@@ -36,20 +36,20 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     if (this.state.hasError) {
       return (
         <div className="flex min-h-[260px] items-center justify-center p-6">
-          <div className="glass-panel max-w-lg space-y-4 p-6 text-center">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-rose-500/20 text-rose-300">
-              <AlertTriangle className="h-6 w-6" />
+          <div className="surface-panel max-w-lg space-y-4 border-rose-500/30 p-6 text-center">
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-lg border border-rose-500/25 bg-[#1F1216] text-rose-300">
+              <AlertTriangle className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-lg font-semibold text-white">
+              <h2 className="text-base font-semibold text-[#F3F5F8]">
                 {this.props.scopeLabel ? `${this.props.scopeLabel} Crashed` : "View Error"}
               </h2>
-              <p className="mt-1.5 font-mono text-sm text-rose-200">{this.state.errorMessage}</p>
+              <p className="mt-1.5 font-mono text-xs text-rose-200">{this.state.errorMessage}</p>
             </div>
             <button
               type="button"
               onClick={this.handleReload}
-              className="inline-flex items-center gap-2 rounded-full bg-[#7C5CFF] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_0_16px_rgba(124,92,255,0.4)] transition hover:bg-[#8B6CFF] active:scale-[0.98]"
+              className="btn-primary"
             >
               <RotateCcw className="h-4 w-4" />
               Reload View
