@@ -148,10 +148,10 @@ export function ProductTour({
     }
     const r = el.getBoundingClientRect();
     setRect({
-      top: Math.max(8, r.top - 6),
-      left: Math.max(8, r.left - 6),
-      width: r.width + 12,
-      height: r.height + 12,
+      top: r.top,
+      left: r.left,
+      width: r.width,
+      height: r.height,
     });
   }, [step.target]);
 
@@ -196,19 +196,29 @@ export function ProductTour({
 
   if (!open) return null;
 
+  const pad = 8;
+  const cutout = rect
+    ? {
+        top: Math.max(4, rect.top - pad),
+        left: Math.max(4, rect.left - pad),
+        width: rect.width + pad * 2,
+        height: rect.height + pad * 2,
+      }
+    : null;
+
   const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
   const vh = typeof window !== "undefined" ? window.innerHeight : 800;
   const cardWidth = Math.min(390, vw - 32);
 
   let cardTop = vh / 2 - 120;
   let cardLeft = vw / 2 - cardWidth / 2;
-  if (rect) {
-    const spaceBelow = vh - (rect.top + rect.height);
+  if (cutout) {
+    const spaceBelow = vh - (cutout.top + cutout.height);
     cardTop =
       spaceBelow > 240
-        ? rect.top + rect.height + 16
-        : Math.max(16, rect.top - 230);
-    cardLeft = Math.min(Math.max(16, rect.left), vw - cardWidth - 16);
+        ? cutout.top + cutout.height + 16
+        : Math.max(16, cutout.top - 230);
+    cardLeft = Math.min(Math.max(16, cutout.left), vw - cardWidth - 16);
   }
 
   const progressPct = Math.round(((stepIdx + 1) / TOUR_STEPS.length) * 100);
@@ -216,21 +226,48 @@ export function ProductTour({
 
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Product Tour">
-      {/* Backdrop */}
-      <div
-        className="fixed inset-0 bg-[#070516]/70 backdrop-blur-[2px] transition-opacity"
+      {/* Crisp SVG Cutout Backdrop (zero blur so spotlighted target stays 100% sharp) */}
+      <svg
+        className="fixed inset-0 h-full w-full cursor-pointer"
         onClick={finishTour}
-      />
+        aria-hidden="true"
+      >
+        <defs>
+          <mask id="mergeguard-tour-mask">
+            <rect x="0" y="0" width="100%" height="100%" fill="white" />
+            {cutout && (
+              <rect
+                x={cutout.left}
+                y={cutout.top}
+                width={cutout.width}
+                height={cutout.height}
+                rx={16}
+                ry={16}
+                fill="black"
+                className="transition-all duration-300 ease-out"
+              />
+            )}
+          </mask>
+        </defs>
+        <rect
+          x="0"
+          y="0"
+          width="100%"
+          height="100%"
+          fill="rgba(7, 5, 20, 0.74)"
+          mask="url(#mergeguard-tour-mask)"
+        />
+      </svg>
 
-      {/* Spotlight Cutout */}
-      {rect && (
+      {/* Spotlight Highlight Ring */}
+      {cutout && (
         <div
-          className="pointer-events-none fixed rounded-2xl border-2 border-[#8B6CFF] bg-transparent shadow-[0_0_0_9999px_rgba(7,5,22,0.65),0_0_28px_rgba(124,92,255,0.55)] transition-all duration-200"
+          className="pointer-events-none fixed rounded-2xl border-2 border-[#A78BFA] shadow-[0_0_0_4px_rgba(124,92,255,0.22),0_0_28px_rgba(124,92,255,0.45)] transition-all duration-300 ease-out"
           style={{
-            top: rect.top,
-            left: rect.left,
-            width: rect.width,
-            height: rect.height,
+            top: cutout.top,
+            left: cutout.left,
+            width: cutout.width,
+            height: cutout.height,
           }}
         />
       )}
