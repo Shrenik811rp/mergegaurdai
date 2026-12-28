@@ -14,11 +14,22 @@ from sqlalchemy import select
 from app.agents.review_graph import get_compiled_review_graph
 from app.api.deps import get_llm_router
 from app.core.config import get_settings
-from app.core.logging import get_logger
+from app.core.logging import format_exception_for_log, get_logger, redact_secrets
 from app.db.models import HitlQueueItem, Review
 from app.db.mongodb import get_agent_traces_collection, get_pr_diffs_collection
 from app.db.postgres import get_session_factory
 from app.services.llm_router import LLMRouter
+
+try:
+    from mcp_server.tools import GitHubFetchError
+except ModuleNotFoundError:  # pragma: no cover - when invoked from backend/ without repo root
+    import sys
+    from pathlib import Path
+
+    _repo_root = str(Path(__file__).resolve().parents[3])
+    if _repo_root not in sys.path:
+        sys.path.insert(0, _repo_root)
+    from mcp_server.tools import GitHubFetchError
 
 router = APIRouter(prefix="/api/v1/reviews", tags=["reviews"])
 
@@ -370,7 +381,26 @@ async def _execute_review_task(
                             }
                         )
     except Exception as exc:
-        logger.error("review_stream_execution_failed", review_id=review_id, error=str(exc))
+        safe_error = (
+            redact_secrets(exc.user_message)
+            if isinstance(exc, GitHubFetchError)
+            else format_exception_for_log(exc)
+        )
+        error_payload: dict[str, Any] = {
+            "review_id": review_id,
+            "error": safe_error,
+            "error_code": (
+                exc.code if isinstance(exc, GitHubFetchError) else "review_execution_failed"
+            ),
+        }
+        if isinstance(exc, GitHubFetchError) and exc.retry_after_sec is not None:
+            error_payload["retry_after_sec"] = exc.retry_after_sec
+        logger.error(
+            "review_stream_execution_failed",
+            review_id=review_id,
+            error=safe_error,
+            error_code=error_payload["error_code"],
+        )
         factory = get_session_factory()
         async with factory() as session, session.begin():
             review = await session.get(Review, uuid.UUID(review_id))
@@ -379,7 +409,7 @@ async def _execute_review_task(
         await queue.put(
             {
                 "event": "error",
-                "data": {"review_id": review_id, "error": str(exc)},
+                "data": error_payload,
             }
         )
     finally:

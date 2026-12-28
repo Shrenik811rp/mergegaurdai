@@ -1,7 +1,10 @@
 """Production MCP tools for GitHub PRs, RAG docs, static checks, diff verification, and HITL."""
 
 import ast
+import asyncio
+import random
 import re
+import time
 from datetime import UTC, datetime
 from typing import Any
 
@@ -146,57 +149,397 @@ def _sample_pr_payload(
     }
 
 
+class GitHubFetchError(RuntimeError):
+    """Structured error raised when GitHub PR or commit fetching fails."""
+
+    def __init__(
+        self,
+        user_message: str,
+        *,
+        code: str,
+        retry_after_sec: int | None = None,
+        auth_mode: str = "unauthenticated",
+    ) -> None:
+        super().__init__(user_message)
+        self.user_message = user_message
+        self.code = code
+        self.retry_after_sec = retry_after_sec
+        self.auth_mode = auth_mode
+
+
+def _parse_retry_after_sec(headers: httpx.Headers) -> int | None:
+    """Extract rate-limit reset delay in seconds from GitHub response headers."""
+    retry_after = headers.get("retry-after")
+    if retry_after:
+        try:
+            return max(1, min(3600, int(float(retry_after.strip()))))
+        except ValueError:
+            pass
+    reset_hdr = headers.get("x-ratelimit-reset")
+    if reset_hdr:
+        try:
+            reset_ts = int(float(reset_hdr.strip()))
+            return max(1, min(3600, int(reset_ts - time.time())))
+        except ValueError:
+            pass
+    return None
+
+
+def _format_reset_note(retry_after_sec: int | None) -> str:
+    """Format a human-readable reset countdown note."""
+    if retry_after_sec is None or retry_after_sec <= 0:
+        return ""
+    if retry_after_sec >= 60:
+        mins = max(1, round(retry_after_sec / 60))
+        return f" (resets in ~{mins} min)"
+    return f" (resets in ~{retry_after_sec}s)"
+
+
+def _is_rate_limit_response(resp: httpx.Response) -> bool:
+    """Return True if an HTTP response indicates GitHub rate-limiting."""
+    if resp.status_code == 429:
+        return True
+    if resp.status_code == 403:
+        remaining = resp.headers.get("x-ratelimit-remaining", "").strip()
+        if remaining == "0":
+            return True
+        if "rate limit" in resp.text.lower():
+            return True
+    return False
+
+
+def _parse_files_from_diff(diff_text: str) -> list[dict[str, Any]]:
+    """Extract changed file paths and addition counts from a unified diff."""
+    files_order: list[str] = []
+    additions: dict[str, int] = {}
+    current_file: str | None = None
+
+    for line in diff_text.splitlines():
+        if line.startswith("+++ "):
+            path_part = line[4:].strip().removeprefix("b/")
+            if path_part == "/dev/null":
+                current_file = None
+            else:
+                current_file = path_part
+                if current_file not in additions:
+                    files_order.append(current_file)
+                    additions[current_file] = 0
+            continue
+        if current_file and line.startswith("+") and not line.startswith("+++"):
+            additions[current_file] += 1
+
+    return [
+        {"filename": fname, "status": "modified", "additions": additions[fname]}
+        for fname in files_order
+    ]
+
+
+async def _request_with_retry(
+    client: httpx.AsyncClient,
+    method: str,
+    url: str,
+    *,
+    headers: dict[str, str],
+    retry_attempts: int,
+) -> httpx.Response:
+    """Send an HTTP request with bounded retry on transient 5xx/network/timeout errors only."""
+    transient_statuses = frozenset({502, 503, 504})
+    attempts = max(0, retry_attempts)
+    last_exc: Exception | None = None
+
+    for attempt in range(attempts + 1):
+        try:
+            resp = await client.request(method, url, headers=headers)
+            if resp.status_code in transient_statuses and attempt < attempts:
+                delay = 0.4 * (2**attempt) + random.uniform(0.05, 0.2)
+                await asyncio.sleep(delay)
+                continue
+            return resp
+        except (httpx.TimeoutException, httpx.NetworkError) as exc:
+            last_exc = exc
+            if attempt < attempts:
+                delay = 0.4 * (2**attempt) + random.uniform(0.05, 0.2)
+                await asyncio.sleep(delay)
+                continue
+            raise
+
+    assert last_exc is not None
+    raise last_exc
+
+
+async def _fetch_public_diff_fallback(
+    client: httpx.AsyncClient,
+    *,
+    web_base_url: str,
+    owner_repo: str,
+    resolved_pr: int,
+    commit_sha: str | None,
+) -> dict[str, Any] | None:
+    """Attempt one fetch of the public .diff web endpoint when REST API is rate-limited."""
+    web_base = web_base_url.rstrip("/")
+    if commit_sha:
+        diff_url = f"{web_base}/{owner_repo}/commit/{commit_sha}.diff"
+        title = f"Commit {commit_sha[:7]}"
+        base_branch = "HEAD~1"
+        head_branch = commit_sha[:7]
+    else:
+        diff_url = f"{web_base}/{owner_repo}/pull/{resolved_pr}.diff"
+        title = f"Pull Request #{resolved_pr}"
+        base_branch = "main"
+        head_branch = f"pr-{resolved_pr}"
+
+    try:
+        resp = await client.get(diff_url, follow_redirects=True)
+    except httpx.HTTPError:
+        return None
+
+    if resp.status_code != 200:
+        return None
+    diff_text = resp.text
+    if "diff --git" not in diff_text and "@@" not in diff_text:
+        return None
+
+    files = _parse_files_from_diff(diff_text)
+    payload: dict[str, Any] = {
+        "repo": owner_repo,
+        "pr_number": resolved_pr,
+        "title": title,
+        "author": "github",
+        "base_branch": base_branch,
+        "head_branch": head_branch,
+        "source": "github_diff_fallback",
+        "fallback_reason": (
+            "REST API rate-limited; fetched unified diff via public .diff endpoint"
+        ),
+        "cache_hit": False,
+        "etag": None,
+        "fetched_at": datetime.now(UTC).isoformat(),
+        "files": files,
+        "diff_text": diff_text,
+    }
+    if commit_sha:
+        payload["commit_sha"] = commit_sha
+    return payload
+
+
+def _build_github_http_error(
+    resp: httpx.Response,
+    *,
+    auth_mode: str,
+    retry_after_sec: int | None = None,
+) -> GitHubFetchError:
+    """Convert an HTTP error response into a clean, actionable GitHubFetchError."""
+    status_code = resp.status_code
+    if status_code == 401:
+        return GitHubFetchError(
+            "GitHub token is invalid or expired — update GITHUB_TOKEN in Render Environment.",
+            code="github_auth_error",
+            auth_mode=auth_mode,
+        )
+    if _is_rate_limit_response(resp):
+        wait_sec = retry_after_sec if retry_after_sec is not None else _parse_retry_after_sec(resp.headers)
+        reset_note = _format_reset_note(wait_sec)
+        return GitHubFetchError(
+            f"GitHub API rate limit exceeded ({auth_mode} mode){reset_note}. "
+            "Add a read-only GITHUB_TOKEN in Render Environment "
+            "(increases limit from ~60/hr shared IP to ~5,000/hr) or enable demo fallback.",
+            code="github_rate_limited",
+            retry_after_sec=wait_sec,
+            auth_mode=auth_mode,
+        )
+    if status_code == 403:
+        return GitHubFetchError(
+            f"GitHub access denied ({auth_mode} mode). "
+            "Add a GITHUB_TOKEN with repo read access or enable demo fallback.",
+            code="github_forbidden",
+            auth_mode=auth_mode,
+        )
+    if status_code == 404:
+        return GitHubFetchError(
+            "GitHub target not found (verify owner/repo and PR # or commit SHA — "
+            "private repos require GITHUB_TOKEN).",
+            code="github_not_found",
+            auth_mode=auth_mode,
+        )
+    return GitHubFetchError(
+        f"GitHub API returned HTTP {status_code} while fetching the diff — retry shortly.",
+        code="github_http_error",
+        auth_mode=auth_mode,
+    )
+
+
 async def github_fetch_pr(
     repo_url: str,
     pr_number: int = 1,
     use_sample_fallback: bool = True,
+    *,
+    force_revalidate: bool = False,
+    transport: httpx.AsyncBaseTransport | None = None,
+    redis_client: Any | None = None,
 ) -> dict[str, Any]:
-    """Fetch PR or commit metadata and diff from GitHub REST API with Redis cache & fallback."""
+    """Fetch PR or commit metadata and diff with ETag caching, cooldown circuit breaker & fallback."""
     settings = get_settings()
     target = parse_github_target(repo_url, pr_number)
     owner_repo = str(target["owner_repo"])
     resolved_pr = int(target["pr_number"])
-    commit_sha = target["commit_sha"]
+    commit_sha: str | None = target["commit_sha"]
+    auth_mode = settings.github_auth_mode()
 
+    cache_ttl = (
+        settings.github_commit_cache_ttl_sec
+        if target["kind"] == "commit"
+        else settings.github_pr_cache_ttl_sec
+    )
     cache = RedisCache(
         namespace="github_pr",
-        default_ttl_sec=settings.github_pr_cache_ttl_sec,
+        default_ttl_sec=cache_ttl,
+        client=redis_client,
+    )
+    cooldown_cache = RedisCache(
+        namespace="github",
+        default_ttl_sec=3600,
+        client=redis_client,
     )
     cache_key = (
         f"{owner_repo}@commit/{commit_sha}"
         if commit_sha
         else f"{owner_repo}#{resolved_pr}"
     )
+    etag_cache_key = f"etag:{cache_key}"
 
-    cached = await cache.get_json(cache_key)
-    if isinstance(cached, dict):
-        cached["cache_hit"] = True
-        return cached
+    if not force_revalidate:
+        cached = await cache.get_json(cache_key)
+        if isinstance(cached, dict):
+            cached["cache_hit"] = True
+            return cached
 
     if target["kind"] == "sample":
         payload = _sample_pr_payload(owner_repo, resolved_pr, fallback_reason="sample_uri")
-        await cache.set_json(cache_key, payload)
+        await cache.set_json(cache_key, payload, ttl_sec=cache_ttl)
         return payload
+
+    etag_record = await cache.get_json(etag_cache_key)
+    cached_etag = (
+        str(etag_record.get("etag"))
+        if isinstance(etag_record, dict) and etag_record.get("etag")
+        else None
+    )
 
     headers: dict[str, str] = {"Accept": "application/vnd.github+json"}
     if _is_real_secret(settings.github_token) and settings.github_token is not None:
         headers["Authorization"] = f"Bearer {settings.github_token.get_secret_value()}"
 
     base = settings.github_api_base_url.rstrip("/")
-    try:
-        async with httpx.AsyncClient(timeout=settings.github_api_timeout_sec) as client:
-            if commit_sha:
-                c_resp = await client.get(
-                    f"{base}/repos/{owner_repo}/commits/{commit_sha}", headers=headers
-                )
-                c_resp.raise_for_status()
-                c_data: dict[str, Any] = c_resp.json()
+    client_kwargs: dict[str, Any] = {"timeout": settings.github_api_timeout_sec}
+    if transport is not None:
+        client_kwargs["transport"] = transport
 
-                diff_headers = {**headers, "Accept": "application/vnd.github.v3.diff"}
-                diff_resp = await client.get(
-                    f"{base}/repos/{owner_repo}/commits/{commit_sha}", headers=diff_headers
+    try:
+        async with httpx.AsyncClient(**client_kwargs) as client:
+            cooldown = await cooldown_cache.get_json("rate_limit:until")
+            if isinstance(cooldown, dict) and float(cooldown.get("until", 0)) > time.time():
+                remaining_sec = max(1, int(float(cooldown["until"]) - time.time()))
+                diff_fallback = await _fetch_public_diff_fallback(
+                    client,
+                    web_base_url=settings.github_web_base_url,
+                    owner_repo=owner_repo,
+                    resolved_pr=resolved_pr,
+                    commit_sha=commit_sha,
                 )
-                diff_resp.raise_for_status()
+                if diff_fallback is not None:
+                    await cache.set_json(cache_key, diff_fallback, ttl_sec=cache_ttl)
+                    return diff_fallback
+                reset_note = _format_reset_note(remaining_sec)
+                raise GitHubFetchError(
+                    f"GitHub API rate limit exceeded ({auth_mode} mode){reset_note}. "
+                    "Add a read-only GITHUB_TOKEN in Render Environment "
+                    "(increases limit from ~60/hr shared IP to ~5,000/hr) or enable demo fallback.",
+                    code="github_rate_limited",
+                    retry_after_sec=remaining_sec,
+                    auth_mode=auth_mode,
+                )
+
+            req_headers = dict(headers)
+            if cached_etag:
+                req_headers["If-None-Match"] = cached_etag
+
+            primary_url = (
+                f"{base}/repos/{owner_repo}/commits/{commit_sha}"
+                if commit_sha
+                else f"{base}/repos/{owner_repo}/pulls/{resolved_pr}"
+            )
+            primary_resp = await _request_with_retry(
+                client,
+                "GET",
+                primary_url,
+                headers=req_headers,
+                retry_attempts=settings.github_retry_attempts,
+            )
+
+            if primary_resp.status_code == 304 and isinstance(etag_record, dict):
+                cached_payload = etag_record.get("payload")
+                if isinstance(cached_payload, dict):
+                    cached_payload["cache_hit"] = True
+                    await cache.set_json(cache_key, cached_payload, ttl_sec=cache_ttl)
+                    return cached_payload
+
+            if _is_rate_limit_response(primary_resp):
+                wait_sec = _parse_retry_after_sec(primary_resp.headers) or 3600
+                await cooldown_cache.set_json(
+                    "rate_limit:until",
+                    {"until": time.time() + wait_sec, "retry_after_sec": wait_sec, "auth_mode": auth_mode},
+                    ttl_sec=wait_sec,
+                )
+                diff_fallback = await _fetch_public_diff_fallback(
+                    client,
+                    web_base_url=settings.github_web_base_url,
+                    owner_repo=owner_repo,
+                    resolved_pr=resolved_pr,
+                    commit_sha=commit_sha,
+                )
+                if diff_fallback is not None:
+                    await cache.set_json(cache_key, diff_fallback, ttl_sec=cache_ttl)
+                    return diff_fallback
+                raise _build_github_http_error(
+                    primary_resp, auth_mode=auth_mode, retry_after_sec=wait_sec
+                )
+
+            if primary_resp.status_code >= 400:
+                raise _build_github_http_error(primary_resp, auth_mode=auth_mode)
+
+            response_etag = primary_resp.headers.get("etag")
+            if commit_sha:
+                c_data: dict[str, Any] = primary_resp.json()
+                diff_headers = {**headers, "Accept": "application/vnd.github.v3.diff"}
+                diff_resp = await _request_with_retry(
+                    client,
+                    "GET",
+                    primary_url,
+                    headers=diff_headers,
+                    retry_attempts=settings.github_retry_attempts,
+                )
+                if _is_rate_limit_response(diff_resp):
+                    wait_sec = _parse_retry_after_sec(diff_resp.headers) or 3600
+                    await cooldown_cache.set_json(
+                        "rate_limit:until",
+                        {"until": time.time() + wait_sec, "retry_after_sec": wait_sec, "auth_mode": auth_mode},
+                        ttl_sec=wait_sec,
+                    )
+                    diff_fallback = await _fetch_public_diff_fallback(
+                        client,
+                        web_base_url=settings.github_web_base_url,
+                        owner_repo=owner_repo,
+                        resolved_pr=resolved_pr,
+                        commit_sha=commit_sha,
+                    )
+                    if diff_fallback is not None:
+                        await cache.set_json(cache_key, diff_fallback, ttl_sec=cache_ttl)
+                        return diff_fallback
+                    raise _build_github_http_error(
+                        diff_resp, auth_mode=auth_mode, retry_after_sec=wait_sec
+                    )
+                if diff_resp.status_code >= 400:
+                    raise _build_github_http_error(diff_resp, auth_mode=auth_mode)
 
                 commit_msg = str((c_data.get("commit") or {}).get("message", "")).splitlines()[0]
                 files_data: list[dict[str, Any]] = list(c_data.get("files") or [])
@@ -215,6 +558,8 @@ async def github_fetch_pr(
                     "source": "github_api",
                     "fallback_reason": None,
                     "cache_hit": False,
+                    "etag": response_etag,
+                    "fetched_at": datetime.now(UTC).isoformat(),
                     "files": [
                         {
                             "filename": str(f.get("filename", "")),
@@ -226,23 +571,49 @@ async def github_fetch_pr(
                     "diff_text": diff_resp.text,
                 }
             else:
-                pr_resp = await client.get(
-                    f"{base}/repos/{owner_repo}/pulls/{resolved_pr}", headers=headers
-                )
-                pr_resp.raise_for_status()
-                pr_data: dict[str, Any] = pr_resp.json()
-
+                pr_data: dict[str, Any] = primary_resp.json()
                 diff_headers = {**headers, "Accept": "application/vnd.github.v3.diff"}
-                diff_resp = await client.get(
-                    f"{base}/repos/{owner_repo}/pulls/{resolved_pr}", headers=diff_headers
+                diff_resp = await _request_with_retry(
+                    client,
+                    "GET",
+                    primary_url,
+                    headers=diff_headers,
+                    retry_attempts=settings.github_retry_attempts,
                 )
-                diff_resp.raise_for_status()
+                if _is_rate_limit_response(diff_resp):
+                    wait_sec = _parse_retry_after_sec(diff_resp.headers) or 3600
+                    await cooldown_cache.set_json(
+                        "rate_limit:until",
+                        {"until": time.time() + wait_sec, "retry_after_sec": wait_sec, "auth_mode": auth_mode},
+                        ttl_sec=wait_sec,
+                    )
+                    diff_fallback = await _fetch_public_diff_fallback(
+                        client,
+                        web_base_url=settings.github_web_base_url,
+                        owner_repo=owner_repo,
+                        resolved_pr=resolved_pr,
+                        commit_sha=commit_sha,
+                    )
+                    if diff_fallback is not None:
+                        await cache.set_json(cache_key, diff_fallback, ttl_sec=cache_ttl)
+                        return diff_fallback
+                    raise _build_github_http_error(
+                        diff_resp, auth_mode=auth_mode, retry_after_sec=wait_sec
+                    )
+                if diff_resp.status_code >= 400:
+                    raise _build_github_http_error(diff_resp, auth_mode=auth_mode)
 
-                files_resp = await client.get(
-                    f"{base}/repos/{owner_repo}/pulls/{resolved_pr}/files", headers=headers
+                files_resp = await _request_with_retry(
+                    client,
+                    "GET",
+                    f"{primary_url}/files",
+                    headers=headers,
+                    retry_attempts=settings.github_retry_attempts,
                 )
-                files_resp.raise_for_status()
-                files_data = files_resp.json()
+                if files_resp.status_code >= 400:
+                    files_data = _parse_files_from_diff(diff_resp.text)
+                else:
+                    files_data = files_resp.json()
 
                 payload = {
                     "repo": owner_repo,
@@ -254,6 +625,8 @@ async def github_fetch_pr(
                     "source": "github_api",
                     "fallback_reason": None,
                     "cache_hit": False,
+                    "etag": response_etag,
+                    "fetched_at": datetime.now(UTC).isoformat(),
                     "files": [
                         {
                             "filename": str(f.get("filename", "")),
@@ -264,14 +637,44 @@ async def github_fetch_pr(
                     ],
                     "diff_text": diff_resp.text,
                 }
-        await cache.set_json(cache_key, payload)
+
+        await cache.set_json(cache_key, payload, ttl_sec=cache_ttl)
+        if payload.get("etag"):
+            await cache.set_json(
+                etag_cache_key,
+                {"etag": payload["etag"], "payload": payload},
+                ttl_sec=max(cache_ttl, 86400),
+            )
+        return payload
+    except GitHubFetchError as exc:
+        if not use_sample_fallback:
+            raise
+        payload = _sample_pr_payload(owner_repo, resolved_pr, fallback_reason=exc.user_message)
+        await cache.set_json(cache_key, payload, ttl_sec=cache_ttl)
+        return payload
+    except (httpx.TimeoutException, httpx.NetworkError) as exc:
+        timeout_err = GitHubFetchError(
+            "GitHub timed out while fetching the diff — retry in a few seconds.",
+            code="github_timeout",
+            auth_mode=auth_mode,
+        )
+        if not use_sample_fallback:
+            raise timeout_err from exc
+        payload = _sample_pr_payload(
+            owner_repo, resolved_pr, fallback_reason=timeout_err.user_message
+        )
+        await cache.set_json(cache_key, payload, ttl_sec=cache_ttl)
         return payload
     except Exception as exc:
         reason = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
         if not use_sample_fallback:
-            raise RuntimeError(f"GitHub fetch failed for {owner_repo}: {reason}") from exc
+            raise GitHubFetchError(
+                f"GitHub fetch failed for {owner_repo}: {reason}",
+                code="github_fetch_failed",
+                auth_mode=auth_mode,
+            ) from exc
         payload = _sample_pr_payload(owner_repo, resolved_pr, fallback_reason=reason)
-        await cache.set_json(cache_key, payload)
+        await cache.set_json(cache_key, payload, ttl_sec=cache_ttl)
         return payload
 
 

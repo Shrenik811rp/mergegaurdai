@@ -236,6 +236,21 @@ export function Dashboards() {
                   Dependency Health
                 </h3>
                 <div className="flex flex-wrap gap-3">
+                  {infra.github && (
+                    <div
+                      className={`rounded-md border px-4 py-2.5 font-mono text-[14px] ${
+                        infra.github.auth_mode === "token" && !infra.github.rate_limit_active
+                          ? "border-emerald-400/30 bg-[#101E1A] text-[#6EE7B7]"
+                          : "border-amber-400/30 bg-[#1E1910] text-amber-300"
+                      }`}
+                    >
+                      <span className="font-semibold uppercase">GITHUB API</span>:{" "}
+                      {infra.github.auth_mode === "token"
+                        ? "token"
+                        : "unauthenticated (60/hr shared IP)"}
+                      {infra.github.rate_limit_active ? " · cooldown active" : ""}
+                    </div>
+                  )}
                   {Object.entries(infra.dependencies ?? {}).map(([name, info]) => {
                     const statusText =
                       typeof info === "string"

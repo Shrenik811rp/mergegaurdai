@@ -54,6 +54,13 @@ function renderDiffBadge(source: unknown, reason: unknown) {
       </span>
     );
   }
+  if (s === "github_diff_fallback") {
+    return (
+      <span className="rounded-md border border-sky-400/30 bg-[#101C24] px-3 py-1 text-[13px] font-medium text-[#7DD3FC]">
+        Live GitHub Diff (via .diff fallback)
+      </span>
+    );
+  }
   if (s === "sample_fallback") {
     return (
       <span className="rounded-md border border-amber-400/30 bg-[#1E1910] px-3 py-1 text-[13px] font-medium text-amber-300">

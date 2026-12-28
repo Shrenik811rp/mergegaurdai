@@ -81,6 +81,7 @@ async def health_ready() -> JSONResponse:
             "mongodb": mongo_status,
             "redis": redis_status,
             "model_registry": registry_status,
+            "github": {"auth_mode": get_settings().github_auth_mode()},
         },
     }
     code = status.HTTP_200_OK if all_healthy else status.HTTP_503_SERVICE_UNAVAILABLE

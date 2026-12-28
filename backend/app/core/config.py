@@ -118,8 +118,11 @@ class Settings(BaseSettings):
 
     # GitHub & FastMCP Server settings
     github_api_base_url: str = "https://api.github.com"
+    github_web_base_url: str = "https://github.com"
     github_api_timeout_sec: float = 15.0
-    github_pr_cache_ttl_sec: int = 900
+    github_pr_cache_ttl_sec: int = 3600
+    github_commit_cache_ttl_sec: int = 86400
+    github_retry_attempts: int = 2
     github_webhook_secret: str = ""
     mcp_server_host: str = "0.0.0.0"
     mcp_server_port: int = 8001
@@ -218,6 +221,10 @@ class Settings(BaseSettings):
             "openrouter": self.openrouter_api_key,
         }
         return [name for name, key in provider_keys.items() if _is_real_secret(key)]
+
+    def github_auth_mode(self) -> Literal["token", "unauthenticated"]:
+        """Return whether GITHUB_TOKEN is configured with a real non-placeholder value."""
+        return "token" if _is_real_secret(self.github_token) else "unauthenticated"
 
 
 @lru_cache(maxsize=1)

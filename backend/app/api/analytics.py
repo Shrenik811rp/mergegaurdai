@@ -1,6 +1,8 @@
 """3-in-1 Analytics endpoints: Engineering BI, AI Evals, and Infra & Cost Ops."""
 
 import asyncio
+import json
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -184,11 +186,18 @@ async def get_infra_ops_analytics() -> dict[str, Any]:
         ).scalar_one()
 
     cached_tiers: dict[str, Any] = {}
+    github_rate_limit_active = False
     try:
-        raw = await get_redis_client().get(settings.model_registry_cache_key)
+        redis = get_redis_client()
+        raw = await redis.get(settings.model_registry_cache_key)
         if raw:
             snap = ModelCatalogSnapshot.model_validate_json(raw)
             cached_tiers = {k: v.model_dump() for k, v in snap.tiers.items()}
+        rl_raw = await redis.get("github:rate_limit:until")
+        if rl_raw:
+            rl_data = json.loads(rl_raw)
+            if isinstance(rl_data, dict) and float(rl_data.get("until", 0)) > time.time():
+                github_rate_limit_active = True
     except Exception:
         cached_tiers = {}
 
@@ -211,6 +220,10 @@ async def get_infra_ops_analytics() -> dict[str, Any]:
         },
         "total_estimated_cost_usd": round(float(total_spend or 0.0), 6),
         "active_tiers": cached_tiers,
+        "github": {
+            "auth_mode": settings.github_auth_mode(),
+            "rate_limit_active": github_rate_limit_active,
+        },
         "dependencies": {
             "postgres": pg_health,
             "mongodb": mongo_health,

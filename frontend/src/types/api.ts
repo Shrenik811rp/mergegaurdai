@@ -371,5 +371,9 @@ export interface AnalyticsInfraResponse {
   };
   total_estimated_cost_usd: number;
   active_tiers: Record<string, TierResolution>;
+  github?: {
+    auth_mode: "token" | "unauthenticated";
+    rate_limit_active: boolean;
+  };
   dependencies: Record<string, { status: string; pgvector?: string; error?: string }>;
 }

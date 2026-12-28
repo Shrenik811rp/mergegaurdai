@@ -100,6 +100,13 @@ function renderDiffSourceBadge(source: unknown, reason: unknown) {
       </span>
     );
   }
+  if (src === "github_diff_fallback") {
+    return (
+      <span className="rounded-md border border-sky-400/30 bg-[#101C24] px-3 py-1 text-[13px] font-medium text-[#7DD3FC]">
+        Live GitHub Diff (via .diff fallback)
+      </span>
+    );
+  }
   if (src === "sample_fallback") {
     return (
       <span className="rounded-md border border-amber-400/30 bg-[#1E1910] px-3 py-1 text-[13px] font-medium text-amber-300">
@@ -137,6 +144,9 @@ export function ReviewWorkspace({
   const [streamStatus, setStreamStatus] = useState<string>("idle");
   const [reviewDetail, setReviewDetail] = useState<ReviewDetailResponse | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [reviewErrorCode, setReviewErrorCode] = useState<string | null>(null);
+  const [reviewRetryAfterSec, setReviewRetryAfterSec] = useState<number | null>(null);
+  const [prValidationHint, setPrValidationHint] = useState<string | null>(null);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [copiedPatch, setCopiedPatch] = useState(false);
   const [toolTraceOpen, setToolTraceOpen] = useState(false);
@@ -191,6 +201,7 @@ export function ReviewWorkspace({
 
   const handleRepoUrlChange = useCallback((nextUrl: string) => {
     setRepoUrl(nextUrl);
+    setPrValidationHint(null);
     const trimmed = nextUrl.trim();
     const pullMatch = trimmed.match(/\/pull\/(\d+)/);
     const commitMatch = trimmed.match(/\/commit\/([0-9a-fA-F]{7,40})/);
@@ -221,12 +232,35 @@ export function ReviewWorkspace({
   };
 
   const isCommitUrl = /\/commit\/[0-9a-fA-F]{7,40}/.test(repoUrl.trim());
+  const isPullUrl = /\/pull\/\d+/.test(repoUrl.trim());
+  const isSampleUrl = repoUrl.trim().startsWith("sample://");
 
-  const handleStartReview = async () => {
+  const handleStartReview = async (overrides?: {
+    repoUrl?: string;
+    prNumberStr?: string;
+    allowFallback?: boolean;
+  }) => {
+    const targetUrl = (overrides?.repoUrl ?? repoUrl).trim();
+    const targetPrStr = (overrides?.prNumberStr ?? prNumberStr).trim();
+    const targetFallback = overrides?.allowFallback ?? allowFallback;
+    const targetIsCommit = /\/commit\/[0-9a-fA-F]{7,40}/.test(targetUrl);
+    const targetIsPull = /\/pull\/\d+/.test(targetUrl);
+    const targetIsSample = targetUrl.startsWith("sample://");
+
+    if (!targetIsSample && !targetIsCommit && !targetIsPull && !targetPrStr) {
+      setPrValidationHint(
+        "Enter a PR # or paste a full /pull/<num> or /commit/<sha> GitHub URL."
+      );
+      return;
+    }
+    setPrValidationHint(null);
+
     runStartRef.current = Date.now();
     stageStartRef.current = Date.now();
     setRunning(true);
     setReviewError(null);
+    setReviewErrorCode(null);
+    setReviewRetryAfterSec(null);
     setHitlFeedback(null);
     setCompletedNodes([]);
     setActiveNode("fetch_pr_and_docs");
@@ -235,18 +269,18 @@ export function ReviewWorkspace({
     setNodeSummaries({});
     setNodeDetails({});
     setExpandedStages({});
-    setStreamLogs([{ ts: "00.0s", tag: "INIT", message: `Triggering review on ${repoUrl}` }]);
+    setStreamLogs([{ ts: "00.0s", tag: "INIT", message: `Triggering review on ${targetUrl}` }]);
     setStreamLogOpen(true);
     setReviewDetail(null);
     setStreamStatus("starting");
 
-    const parsedPr = prNumberStr.trim() ? Number.parseInt(prNumberStr.trim(), 10) : 0;
+    const parsedPr = targetPrStr ? Number.parseInt(targetPrStr, 10) : 0;
     try {
       const started = await apiClient.startReview({
-        repo_url: repoUrl.trim(),
+        repo_url: targetUrl,
         pr_number: Number.isFinite(parsedPr) && parsedPr >= 0 ? parsedPr : 1,
         model_tier: selectedTier,
-        use_sample_fallback: allowFallback,
+        use_sample_fallback: targetFallback,
       });
       setReviewId(started.review_id);
       setStreamStatus("streaming");
@@ -319,17 +353,31 @@ export function ReviewWorkspace({
 
       es.addEventListener("error", (ev: Event) => {
         let message = "Stream connection failed or review execution errored.";
+        let errorCode: string | null = null;
+        let retryAfterSec: number | null = null;
         if ("data" in ev && typeof (ev as MessageEvent).data === "string" && (ev as MessageEvent).data) {
           try {
-            const parsed = JSON.parse((ev as MessageEvent).data) as { error?: string };
+            const parsed = JSON.parse((ev as MessageEvent).data) as {
+              error?: string;
+              error_code?: string;
+              retry_after_sec?: number;
+            };
             if (parsed.error) {
               message = parsed.error;
+            }
+            if (parsed.error_code) {
+              errorCode = parsed.error_code;
+            }
+            if (typeof parsed.retry_after_sec === "number") {
+              retryAfterSec = parsed.retry_after_sec;
             }
           } catch {
             // Keep default message
           }
         }
         setReviewError(message);
+        setReviewErrorCode(errorCode);
+        setReviewRetryAfterSec(retryAfterSec);
         setStreamLogs((prev) => [...prev, { ts: formatElapsedTag(), tag: "ERR", message }]);
         setStreamStatus("error");
         setActiveNode(null);
@@ -619,6 +667,7 @@ export function ReviewWorkspace({
               onChange={(e) => {
                 const digitsOnly = e.target.value.replace(/[^0-9]/g, "");
                 setPrNumberStr(digitsOnly);
+                setPrValidationHint(null);
               }}
               placeholder={isCommitUrl ? "N/A (commit)" : "e.g. 42"}
               className="glass-input tabular-nums h-12 w-full font-mono text-[15.5px] disabled:opacity-50"
@@ -627,7 +676,7 @@ export function ReviewWorkspace({
           <button
             type="button"
             data-tour="run-review"
-            onClick={handleStartReview}
+            onClick={() => void handleStartReview()}
             disabled={running}
             className="btn-primary h-12 px-6 text-[15.5px]"
           >
@@ -635,6 +684,12 @@ export function ReviewWorkspace({
             {running ? "Streaming..." : "Run Review"}
           </button>
         </div>
+
+        {prValidationHint && !isPullUrl && !isSampleUrl && !isCommitUrl && (
+          <div className="rounded-lg border border-amber-400/30 bg-[#1E1910] px-4 py-2.5 text-[14px] text-amber-200">
+            {prValidationHint}
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-4 border-t border-white/[0.07] pt-4">
           <div className="flex flex-wrap items-center gap-2.5">
@@ -670,12 +725,56 @@ export function ReviewWorkspace({
         </div>
 
         {reviewError && (
-          <div className="flex items-start gap-3 rounded-lg border border-rose-400/25 bg-[#201317] px-5 py-4 text-[15px] text-rose-200">
-            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
-            <div>
-              <div className="font-semibold text-[#F5F7FA]">Pipeline Error</div>
-              <div className="mt-1 font-mono text-[14px] text-rose-200/90">{reviewError}</div>
+          <div className="space-y-3 rounded-lg border border-rose-400/25 bg-[#201317] px-5 py-4 text-[15px] text-rose-200">
+            <div className="flex items-start gap-3">
+              <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2 font-semibold text-[#F5F7FA]">
+                  <span>Pipeline Error</span>
+                  {reviewRetryAfterSec !== null && reviewRetryAfterSec > 0 && (
+                    <span className="rounded-md border border-rose-400/30 bg-[#2B171D] px-2.5 py-0.5 font-mono text-[12.5px] text-rose-200">
+                      resets in ~
+                      {reviewRetryAfterSec >= 60
+                        ? `${Math.max(1, Math.round(reviewRetryAfterSec / 60))} min`
+                        : `${reviewRetryAfterSec}s`}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 text-[14.5px] leading-relaxed text-rose-200/95">
+                  {reviewError}
+                </div>
+              </div>
             </div>
+            {reviewErrorCode === "github_rate_limited" && (
+              <div className="flex flex-wrap items-center gap-3 pl-8">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAllowFallback(true);
+                    void handleStartReview({ allowFallback: true });
+                  }}
+                  className="btn-secondary min-h-[38px] px-3.5 py-1.5 text-[14px]"
+                >
+                  Run with Demo Fallback
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRepoUrl("sample://mergeguard/demo");
+                    setPrNumberStr("42");
+                    setAllowFallback(true);
+                    void handleStartReview({
+                      repoUrl: "sample://mergeguard/demo",
+                      prNumberStr: "42",
+                      allowFallback: true,
+                    });
+                  }}
+                  className="btn-accent-outline min-h-[38px] px-3.5 py-1.5 text-[14px]"
+                >
+                  Try Sample PR (#42)
+                </button>
+              </div>
+            )}
           </div>
         )}
       </section>
