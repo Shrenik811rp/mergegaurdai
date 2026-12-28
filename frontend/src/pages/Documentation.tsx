@@ -1,15 +1,5 @@
 import { useState } from "react";
-import {
-  Compass,
-  Play,
-  Copy,
-  Check,
-  ShieldCheck,
-  Cpu,
-  Database,
-  Bot,
-  HelpCircle,
-} from "lucide-react";
+import { Compass, Play, Copy, Check } from "lucide-react";
 
 interface DocumentationProps {
   onReplayTour: () => void;
@@ -63,38 +53,23 @@ export function Documentation({ onReplayTour, onTryInWorkspace }: DocumentationP
   };
 
   return (
-    <div className="space-y-6">
-      {/* Sticky Jump Bar + Tour Replay CTA */}
-      <div className="surface-panel flex flex-wrap items-center justify-between gap-4 p-4">
-        <div className="flex flex-wrap items-center gap-2 text-xs font-medium">
-          <a
-            href="#overview"
-            className="rounded-md border border-white/[0.08] bg-[#121620] px-3 py-1.5 text-[#98A2B3] transition hover:border-white/[0.16] hover:text-[#F3F5F8]"
-          >
+    <div className="space-y-10">
+      {/* Top Jump Links + Tour Replay CTA */}
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-5">
+        <div className="flex flex-wrap items-center gap-6 text-[14.5px] font-medium">
+          <a href="#overview" className="text-[#B6BFCF] transition hover:text-[#F5F7FA]">
             Overview
           </a>
-          <a
-            href="#examples"
-            className="rounded-md border border-white/[0.08] bg-[#121620] px-3 py-1.5 text-[#98A2B3] transition hover:border-white/[0.16] hover:text-[#F3F5F8]"
-          >
+          <a href="#examples" className="text-[#B6BFCF] transition hover:text-[#F5F7FA]">
             Example Inputs
           </a>
-          <a
-            href="#pipeline"
-            className="rounded-md border border-white/[0.08] bg-[#121620] px-3 py-1.5 text-[#98A2B3] transition hover:border-white/[0.16] hover:text-[#F3F5F8]"
-          >
+          <a href="#pipeline" className="text-[#B6BFCF] transition hover:text-[#F5F7FA]">
             8-Stage Agent
           </a>
-          <a
-            href="#autonomous"
-            className="rounded-md border border-white/[0.08] bg-[#121620] px-3 py-1.5 text-[#98A2B3] transition hover:border-white/[0.16] hover:text-[#F3F5F8]"
-          >
+          <a href="#autonomous" className="text-[#B6BFCF] transition hover:text-[#F5F7FA]">
             Autonomous Modes
           </a>
-          <a
-            href="#faq"
-            className="rounded-md border border-white/[0.08] bg-[#121620] px-3 py-1.5 text-[#98A2B3] transition hover:border-white/[0.16] hover:text-[#F3F5F8]"
-          >
+          <a href="#faq" className="text-[#B6BFCF] transition hover:text-[#F5F7FA]">
             Architecture & FAQ
           </a>
         </div>
@@ -102,7 +77,7 @@ export function Documentation({ onReplayTour, onTryInWorkspace }: DocumentationP
         <button
           type="button"
           onClick={onReplayTour}
-          className="btn-primary inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm"
+          className="btn-primary min-h-[38px] px-4 py-2 text-[14.5px]"
         >
           <Compass className="h-4 w-4" />
           Replay Interactive Tour
@@ -110,12 +85,11 @@ export function Documentation({ onReplayTour, onTryInWorkspace }: DocumentationP
       </div>
 
       {/* Overview */}
-      <section id="overview" className="surface-panel space-y-3 p-6">
-        <div className="flex items-center gap-2.5 text-[#F3F5F8]">
-          <ShieldCheck className="h-5 w-5 text-[#2EE59D]" />
-          <h2 className="text-base font-semibold tracking-tight">Quick Overview</h2>
-        </div>
-        <p className="text-sm leading-relaxed text-[#98A2B3]">
+      <section id="overview" className="space-y-3 border-b border-white/[0.08] pb-8">
+        <h2 className="text-[19px] font-semibold tracking-[-0.015em] text-[#F5F7FA] sm:text-[20px]">
+          Quick Overview
+        </h2>
+        <p className="max-w-[78ch] text-[16px] leading-[1.75] text-[#C2C9D6]">
           MergeGuard AI is an autonomous, deterministic-guardrail PR review platform—not a raw
           chatbot. Every LLM finding is verified against real unified-diff hunk line numbers and
           retrieved documentation chunks, auto-fix patches are checked via a Python AST + security
@@ -124,38 +98,41 @@ export function Documentation({ onReplayTour, onTryInWorkspace }: DocumentationP
       </section>
 
       {/* Example Inputs Reference */}
-      <section id="examples" className="surface-panel space-y-4 p-6">
-        <h2 className="text-base font-semibold tracking-tight text-[#F3F5F8]">
+      <section id="examples" className="space-y-5 border-b border-white/[0.08] pb-10">
+        <h2 className="text-[19px] font-semibold tracking-[-0.015em] text-[#F5F7FA] sm:text-[20px]">
           Example Inputs Reference
         </h2>
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
           {EXAMPLE_CARDS.map((card) => (
-            <div key={card.title} className="surface-card flex flex-col justify-between space-y-4 p-4">
-              <div className="space-y-2">
-                <h3 className="text-sm font-semibold text-[#F3F5F8]">{card.title}</h3>
-                <p className="text-xs leading-relaxed text-[#98A2B3]">{card.note}</p>
-                <div className="break-all rounded-md border border-white/[0.08] bg-[#090B10] p-2.5 font-mono text-xs text-[#F3F5F8]">
+            <div
+              key={card.title}
+              className="surface-panel flex flex-col justify-between space-y-5 p-7"
+            >
+              <div className="space-y-3">
+                <h3 className="text-[17px] font-medium text-[#F5F7FA]">{card.title}</h3>
+                <p className="text-[15px] leading-relaxed text-[#B6BFCF]">{card.note}</p>
+                <div className="break-all rounded-lg border border-white/[0.08] bg-[#0C0E13] p-3.5 font-mono text-[14px] leading-6 text-[#F5F7FA]">
                   {card.repoUrl}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => onTryInWorkspace(card.repoUrl, card.prNumber)}
-                  className="btn-primary inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs"
+                  className="btn-primary min-h-[40px] flex-1 px-4 py-2 text-[14.5px]"
                 >
-                  <Play className="h-3.5 w-3.5" />
+                  <Play className="h-4 w-4" />
                   Try in Workspace
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleCopy(card.title, card.repoUrl)}
-                  className="btn-secondary inline-flex items-center gap-1 rounded-lg px-3 py-2 text-xs"
+                  className="btn-secondary min-h-[40px] px-3.5 py-2 text-[14px]"
                 >
                   {copiedId === card.title ? (
-                    <Check className="h-3.5 w-3.5 text-[#2EE59D]" />
+                    <Check className="h-4 w-4 text-[#34D399]" />
                   ) : (
-                    <Copy className="h-3.5 w-3.5" />
+                    <Copy className="h-4 w-4" />
                   )}
                 </button>
               </div>
@@ -165,45 +142,41 @@ export function Documentation({ onReplayTour, onTryInWorkspace }: DocumentationP
       </section>
 
       {/* 8-Stage Agent Workflow */}
-      <section id="pipeline" className="surface-panel space-y-4 p-6">
-        <div className="flex items-center gap-2.5 text-[#F3F5F8]">
-          <Cpu className="h-5 w-5 text-[#38BDF8]" />
-          <h2 className="text-base font-semibold tracking-tight">
-            How the 8-Stage LangGraph Agent Works
-          </h2>
-        </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+      <section id="pipeline" className="space-y-5 border-b border-white/[0.08] pb-10">
+        <h2 className="text-[19px] font-semibold tracking-[-0.015em] text-[#F5F7FA] sm:text-[20px]">
+          How the 8-Stage LangGraph Agent Works
+        </h2>
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
           {PIPELINE_STAGES.map(([title, desc]) => (
-            <div key={title} className="surface-card p-4">
-              <div className="font-mono text-sm font-semibold text-[#7DD3FC]">{title}</div>
-              <p className="mt-1 text-sm text-[#98A2B3]">{desc}</p>
+            <div key={title} className="surface-panel p-6">
+              <div className="font-mono text-[16.5px] font-semibold text-[#F5F7FA]">{title}</div>
+              <p className="mt-2 text-[15px] leading-relaxed text-[#B6BFCF]">{desc}</p>
             </div>
           ))}
         </div>
       </section>
 
       {/* Autonomous Modes */}
-      <section id="autonomous" className="surface-panel space-y-4 p-6">
-        <div className="flex items-center gap-2.5 text-[#F3F5F8]">
-          <Bot className="h-5 w-5 text-[#2EE59D]" />
-          <h2 className="text-base font-semibold tracking-tight">Autonomous Agent Modes</h2>
-        </div>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          <div className="surface-card space-y-2 p-4">
-            <h3 className="text-sm font-semibold text-[#F3F5F8]">Local Project Watcher</h3>
-            <p className="text-sm text-[#98A2B3]">
-              Run <code className="text-[#F3F5F8]">scripts/watch_local.py</code> in any local git
-              repo to poll <code className="text-[#F3F5F8]">git diff HEAD</code>, stream live checks
+      <section id="autonomous" className="space-y-5 border-b border-white/[0.08] pb-10">
+        <h2 className="text-[19px] font-semibold tracking-[-0.015em] text-[#F5F7FA] sm:text-[20px]">
+          Autonomous Agent Modes
+        </h2>
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+          <div className="surface-panel space-y-2.5 p-7">
+            <h3 className="text-[17px] font-medium text-[#F5F7FA]">Local Project Watcher</h3>
+            <p className="text-[15.5px] leading-[1.65] text-[#B6BFCF]">
+              Run <code className="text-[#F5F7FA]">scripts/watch_local.py</code> in any local git
+              repo to poll <code className="text-[#F5F7FA]">git diff HEAD</code>, stream live checks
               to your terminal, and push verified patches into{" "}
-              <strong className="text-[#F3F5F8]">HITL Queue</strong>.
+              <strong className="text-[#F5F7FA]">HITL Queue</strong>.
             </p>
           </div>
-          <div className="surface-card space-y-2 p-4">
-            <h3 className="text-sm font-semibold text-[#F3F5F8]">GitHub Webhook</h3>
-            <p className="text-sm text-[#98A2B3]">
+          <div className="surface-panel space-y-2.5 p-7">
+            <h3 className="text-[17px] font-medium text-[#F5F7FA]">GitHub Webhook</h3>
+            <p className="text-[15.5px] leading-[1.65] text-[#B6BFCF]">
               Point a repository webhook to{" "}
-              <code className="text-[#F3F5F8]">POST /api/v1/webhooks/github</code> with{" "}
-              <code className="text-[#F3F5F8]">GITHUB_WEBHOOK_SECRET</code> to automatically review
+              <code className="text-[#F5F7FA]">POST /api/v1/webhooks/github</code> with{" "}
+              <code className="text-[#F5F7FA]">GITHUB_WEBHOOK_SECRET</code> to automatically review
               every opened or updated PR in the background.
             </p>
           </div>
@@ -211,34 +184,31 @@ export function Documentation({ onReplayTour, onTryInWorkspace }: DocumentationP
       </section>
 
       {/* Architecture & FAQ */}
-      <section id="faq" className="surface-panel space-y-4 p-6">
-        <div className="flex items-center gap-2.5 text-[#F3F5F8]">
-          <Database className="h-5 w-5 text-[#38BDF8]" />
-          <h2 className="text-base font-semibold tracking-tight">Architecture, Stack & FAQ</h2>
-        </div>
-        <div className="space-y-3 text-sm text-[#98A2B3]">
-          <div className="surface-card p-4">
-            <div className="flex items-center gap-2 font-semibold text-[#F3F5F8]">
-              <HelpCircle className="h-4 w-4 text-[#38BDF8]" />
+      <section id="faq" className="space-y-5">
+        <h2 className="text-[19px] font-semibold tracking-[-0.015em] text-[#F5F7FA] sm:text-[20px]">
+          Architecture, Stack & FAQ
+        </h2>
+        <div className="max-w-[78ch] divide-y divide-white/[0.08] border-y border-white/[0.08]">
+          <div className="py-6">
+            <h3 className="text-[17px] font-medium text-[#F5F7FA]">
               Why are there no hardcoded LLM model names?
-            </div>
-            <p className="mt-1">
+            </h3>
+            <p className="mt-2 text-[16px] leading-[1.75] text-[#C2C9D6]">
               MergeGuard discovers live models and pricing at runtime and routes by capability tier
-              (<code className="text-[#F3F5F8]">tier:lightweight</code>,{" "}
-              <code className="text-[#F3F5F8]">tier:balanced</code>,{" "}
-              <code className="text-[#F3F5F8]">tier:free-fallback</code>). Static CI tests fail if
+              (<code className="text-[#F5F7FA]">tier:lightweight</code>,{" "}
+              <code className="text-[#F5F7FA]">tier:balanced</code>,{" "}
+              <code className="text-[#F5F7FA]">tier:free-fallback</code>). Static CI tests fail if
               raw vendor model IDs appear in application code.
             </p>
           </div>
-          <div className="surface-card p-4">
-            <div className="flex items-center gap-2 font-semibold text-[#F3F5F8]">
-              <HelpCircle className="h-4 w-4 text-[#38BDF8]" />
+          <div className="py-6">
+            <h3 className="text-[17px] font-medium text-[#F5F7FA]">
               What if GitHub returns HTTP 403 rate limit?
-            </div>
-            <p className="mt-1">
-              Configure <code className="text-[#F3F5F8]">GITHUB_TOKEN</code> in your backend
+            </h3>
+            <p className="mt-2 text-[16px] leading-[1.75] text-[#C2C9D6]">
+              Configure <code className="text-[#F5F7FA]">GITHUB_TOKEN</code> in your backend
               environment for 5,000 req/hr, or enable{" "}
-              <strong className="text-[#F3F5F8]">Allow demo fallback</strong> in Review Workspace
+              <strong className="text-[#F5F7FA]">Allow demo fallback</strong> in Review Workspace
               to test with the built-in Sample PR.
             </p>
           </div>
