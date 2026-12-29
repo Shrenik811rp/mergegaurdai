@@ -7,11 +7,14 @@
 
 MergeGuard AI is an automated code-review assistant for GitHub. It reads proposed code changes, checks them for bugs, security risks, and outdated documentation, writes and self-checks a suggested fix, and **always pauses for a human to approve, reject, or request changes** before posting anything back to GitHub.
 
+
 > **Live App:** https://myprojectmergegaurdai.vercel.app · **API Docs (Swagger):** https://mergeguard-ai-backend.onrender.com/docs · **Health Check:** https://mergeguard-ai-backend.onrender.com/health/ready · **Metrics:** https://mergeguard-ai-backend.onrender.com/metrics
 >
 > **Try it with zero API keys:** MergeGuard includes a built-in **deterministic offline mode** (`offline/deterministic-agent`) and a preloaded sample change (`sample://mergeguard/demo`, PR #42). You can run the entire review pipeline, document search, patch self-check loop, and human approval queue locally without paying for AI services or connecting a live GitHub account.
 
 ---
+
+https://github.com/user-attachments/assets/4f93a1bc-0fa6-4f93-820b-9f014600905c
 
 ## Table of Contents
 
